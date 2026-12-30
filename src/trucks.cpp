@@ -212,13 +212,14 @@ static std::string InForm(const Truck& t) {
 }
 static void Tells(Truck& t) {                                      // the driver sees neither into the drum nor, often, into the form
     const bool sat = machine::Driven(site) == t.m, any = t.load.m3 + t.coming > 0;
-    if (sat && !t.sat) Say(t, any ? Says("%.1f m3 of concrete in the drum", t.load.m3 + t.coming) : "The drum is empty. Fill up at a batch plant");
+    const bool off = any && mix::Off(t.load, lasts);
+    if (sat && !t.sat) Say(t, off ? "The concrete is hard in the drum. A batch plant clears it out" : any ? Says("%.1f m3 of concrete in the drum, good for ", t.load.m3 + t.coming) + In(lasts - t.load.age) : "The drum is empty. Fill up at a batch plant");
     t.sat = sat;
     if (!sat) return;
     const std::string drum = Says("%.1f m3 in the drum", t.load.m3 + t.coming), form = InForm(t);
     if (t.fill) Card("Filling up", drum, nullptr);
     else if (t.pour) Card("Pouring", form.empty() ? "There is no form under the chute. " + drum : form + ", " + drum, nullptr);
-    else if (any && !form.empty() && Speed(t) < .3) Card("The chute is over a form", form, nullptr);
+    else if (any && !off && !form.empty() && Speed(t) < .3) Card("The chute is over a form", form, nullptr);
 }
 static void Mixer(Truck& t) {
     double swing = 0;

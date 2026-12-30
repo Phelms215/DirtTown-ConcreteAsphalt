@@ -311,7 +311,7 @@ int main(int n, char**) {
     CHECK(Said("Full: 7 m3") && Near(money, 2000 - 7 * 160, .5) && truck.rams["drum_ram"] != 0);
     machine::sits = (uintptr_t)&truck;
     Step(2);
-    CHECK(Said("7.0 m3 of concrete in the drum") && state_.find("0.05 of 0.6") != std::string::npos);     // it stands over the form
+    CHECK(Said("7.0 m3 of concrete in the drum, good for") && state_.find("0.05 of 0.6") != std::string::npos);     // it stands over the form
     const auto lumps = [] { drawn = 0; trucks::Draw(); return drawn; };
     CHECK(lumps() == 0);
     Press(truck, "pour");
