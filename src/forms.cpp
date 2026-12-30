@@ -41,9 +41,39 @@ static bool Stands(size_t rock, mix::Board* b) {
     if (!pieces::Variant(rock, &size, &cuts) || !game::RockAt(site, rock, &p) || p.y[1] < .95f) return false;
     return mix::FromBody(size, cuts, p.at[0], p.at[1], p.at[2], std::atan2(p.z[0], p.z[2]), land.cell, b);
 }
+// Its stakes hold it: pushed a little out of its place it still counts, and goes back there as soon as nothing is in the way
+constexpr double GIVES = .22, TURNS = .26;                         // m and radians
+static std::string InWay(const mix::Board& b, double low, int but = -1);
+static bool Shifted(size_t rock, const mix::Board& b) {
+    int size, cuts;
+    Pose p;
+    if (!pieces::Variant(rock, &size, &cuts) || size != b.size || !game::RockAt(site, rock, &p) || p.y[1] < .9f) return false;
+    const mix::Body o = mix::BodyOf(b, land.cell);
+    return std::hypot(p.at[0] - o.x, p.at[2] - o.z) < GIVES && std::fabs(p.at[1] - (b.top - mix::Height(b) / 2)) < .3 && std::fabs(std::remainder(std::atan2(p.z[0], p.z[2]) - o.yaw, 2 * mix::PI)) < TURNS;
+}
+static double High(const mix::Board& b) {                          // what it rests on
+    double high = -1e9;
+    for (int i = 0; i < mix::Cells(b); i++) if (const double h = mix::High(land, mix::Brace(b, i)); std::isfinite(h)) high = std::max(high, h);
+    return high;
+}
+static void Back(size_t rock, const mix::Board& b) {
+    static std::vector<std::pair<mix::Board, unsigned>> done;      // and when. What pushes it out again at once has its way
+    std::erase_if(done, [](const auto& d) { return ticks - d.second > 600; });
+    if (std::any_of(done.begin(), done.end(), [&](const auto& d) { return Same(d.first, b); })) return;
+    if (!InWay(b, Low(b), (int)rock).empty() || !game::RemoveRock(site, rock)) return;
+    done.push_back({ b, ticks });
+    if (pieces::PutBoard(b, High(b))) return;
+    double x, z;
+    mix::Middle(b, land.cell, &x, &z);
+    const double at[3] = { x, b.top - mix::Height(b), z };
+    pieces::Put(b.size, at, b.side * mix::PI / 2);
+}
 static void Scan() {
     std::vector<mix::Board> now;
+    std::vector<size_t> stand;
     bool same = true;
+    int back = -1;
+    mix::Board goes;
     const int in_arms = game::Carried(site);
     for (size_t i = 0; i < game::Rocks(site); i++) {
         mix::Board b;
@@ -52,7 +82,22 @@ static void Scan() {
         if (was != all.end() && std::fabs(was->top - b.top) < mix::Height(b) * .4 + .05) b = *was;      // its top is where it was put, whatever ground it sits on
         else same = false;
         now.push_back(b);
+        stand.push_back(i);
+        Pose p;
+        const mix::Body o = mix::BodyOf(b, land.cell);
+        if (was != all.end() && game::RockAt(site, i, &p) && std::hypot(p.at[0] - o.x, p.at[2] - o.z) > .03) { back = (int)i; goes = b; }
     }
+    if (now.size() < all.size()) for (const mix::Board& o : std::vector<mix::Board>(all)) {
+        if (std::any_of(now.begin(), now.end(), [&](const mix::Board& b) { return Same(o, b); })) continue;
+        for (size_t i = 0; i < game::Rocks(site); i++) {
+            if ((int)i == in_arms || std::find(stand.begin(), stand.end(), i) != stand.end() || !Shifted(i, o)) continue;
+            now.push_back(o);
+            stand.push_back(i);
+            back = (int)i; goes = o;                               // one at a time: the others get new numbers when it goes
+            break;
+        }
+    }
+    if (back >= 0) Back((size_t)back, goes);
     if (!same || now.size() != all.size()) Now(std::move(now));
 }
 // Lifted with the game's own key: it is a flat board then, or it goes back when wet concrete leans on it
@@ -65,10 +110,8 @@ static void Lifted(int rock) {
         return b.size == size && std::none_of(left.begin(), left.end(), [&](const mix::Board& o) { return Same(o, b); }); });
     pieces::UseUp();
     if (was != all.end() && ground.Leans(*was) > 0) {
-        double high = -1e9;
-        for (int i = 0; i < mix::Cells(*was); i++) if (const double h = mix::High(land, mix::Brace(*was, i)); std::isfinite(h)) high = std::max(high, h);
         ml->Toast("The concrete against it is still wet. The board stays");
-        if (pieces::PutBoard(*was, high)) return;
+        if (pieces::PutBoard(*was, High(*was))) return;
     }
     if (!pieces::TakeUp(size)) {
         const double at[3] = { me[0] + ahead[0], me[1] - .5, me[2] + ahead[1] };
@@ -82,14 +125,14 @@ void Tick() {
 }
 
 // ---- standing one up
-static std::string InWay(const mix::Board& b, double low) {
+static std::string InWay(const mix::Board& b, double low, int but) {      // but: not this loose piece
     mix::Rect r = mix::RectOf(mix::BodyOf(b, land.cell));
     if (mix::Depth(r, { me[0], me[2], 0, .2, .2 }) > 0) return "You stand in the way";
     if (ground.Under(r)) return "Wet concrete is in the way";
     const int in_arms = game::Carried(site);
     for (size_t i = 0; i < game::Rocks(site); i++) {
         Pose p; game::Half h; double from, to; mix::Board o;
-        if ((int)i == in_arms || !game::RockHalf(site, i, &h) || !game::RockAt(site, i, &p)) continue;
+        if ((int)i == in_arms || (int)i == but || !game::RockHalf(site, i, &h) || !game::RockAt(site, i, &p)) continue;
         if (std::hypot(p.at[0] - r.x, p.at[2] - r.z) > r.half_l + r.half_w + 3) continue;
         if (Stands(i, &o)) continue;                               // those it fits in with
         const mix::Rect at = RockRect(p, h, &from, &to);
@@ -174,7 +217,7 @@ bool Empty(bool can_press) {
     if (wet > 0) { ml->Toast("The concrete against it is still wet"); return true; }
     for (size_t r = 0; r < game::Rocks(site); r++) {
         mix::Board o;
-        if (!Stands(r, &o) || !Same(o, b)) continue;
+        if ((!Stands(r, &o) || !Same(o, b)) && !Shifted(r, b)) continue;
         if (!game::RemoveRock(site, r)) break;
         if (!pieces::TakeUp(b.size)) {                             // it lies where it stood then
             double x, z;

@@ -285,6 +285,28 @@ int main(int n, char**) {
     game::RemoveRock(SITE, (size_t)arms);
     rocks.erase(rocks.end() - 1);
     CHECK(rocks.size() == 4);
+    // a nudge does not open the form: the board goes back on its stakes. While something is where it belongs it waits
+    const auto closed = [] { return forms::All().size() == 4 && host::ground.Forms().size() == 1; };
+    const Pose stood = rocks[1].p;
+    const auto home = [&] { return std::any_of(rocks.begin(), rocks.end(), [&](const Rock& r) { return Near(r.p.at[0], stood.at[0], .02) && Near(r.p.at[2], stood.at[2], .02); }); };
+    rocks[1].p.at[0] += .06; rocks[1].p.at[2] += .07;
+    Stand(stood.at[0], stood.at[2], 0);
+    CHECK(closed() && !home() && rocks.size() == 4);
+    Stand(30, 30, 0);
+    CHECK(closed() && home() && rocks.size() == 4);
+    const auto moved = std::find_if(rocks.begin(), rocks.end(), [&](const Rock& r) { return Near(r.p.at[0], stood.at[0], .02) && Near(r.p.at[2], stood.at[2], .02); });
+    moved->p.at[0] += .08;                                         // pushed out again at once: it stays there, and holds
+    Step(20);
+    CHECK(closed() && !home());
+    Step(700);
+    CHECK(closed() && home());
+    const Pose hit = rocks.back().p;                               // a real knock
+    rocks.back().p.at[0] += .4; rocks.back().p.at[2] += .4;
+    Step(20);
+    CHECK(forms::All().size() == 3 && host::ground.Forms().empty());
+    rocks.back().p = hit;
+    Step(20);
+    CHECK(closed());
 
     // a bar
     Stand(1, -1.6, 0);
