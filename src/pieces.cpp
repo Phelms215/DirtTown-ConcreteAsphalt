@@ -18,15 +18,15 @@ static std::vector<Pile> piles;
 struct Waiting { int kind; double at[3]; float yaw; int tries; };
 static std::vector<Waiting> waiting;
 
-// The game does not make a loose piece of every size, and which ones it makes is only seen when it is asked. So each kind has a few
-// sizes, from the one most like it to one that is sure to be thick enough. The model is drawn where its size is
+// The game makes a loose piece only if it is 10 cm thick and has 13 litres. The first size of each kind is just that, the other two are
+// there for when the game wants more. The model is drawn where its size is
 constexpr int SIZES_EACH = 3;
 static HandHalf Half(int kind, int nth) {
     if (kind < mix::SIZE_COUNT) {
         const mix::Size s = mix::SIZES[kind];
         const float l = (float)s.lng / 200;
-        if (s.lng == 50) return nth == 0 ? HandHalf{ (float)s.high / 200 + .0007f, .0257f, l - .0013f } : nth == 1 ? HandHalf{ .0803f, .0703f, .3003f } : HandHalf{ .0917f, .0817f, .3017f };
-        const float wide = (float)s.high / 200, thick[3] = { .0287f, .0517f, .0757f }, more[3] = { .0007f, .0027f, .0067f };
+        if (s.high == 15 && s.lng == 50) return nth == 0 ? HandHalf{ .0803f, .0703f, .3003f } : nth == 1 ? HandHalf{ .0917f, .0817f, .3017f } : HandHalf{ .0957f, .0927f, .3037f };
+        const float wide = (float)s.high / 200, thick[3] = { .0517f, .0757f, .0917f }, more[3] = { .0027f, .0067f, .0097f };
         return { wide + more[nth], thick[nth], l - .0013f + more[nth] };
     }
     static const HandHalf OTHERS[][SIZES_EACH] = {

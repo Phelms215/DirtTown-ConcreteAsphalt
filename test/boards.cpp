@@ -9,7 +9,7 @@ static std::vector<Board> Put(Field& f, std::vector<Board> all, int size, int si
     return all;
 }
 int main() {
-    CHECK(SizeNamed("15x200") == 2 && SizeNamed("60x200") == 8 && SizeNamed("rebar_200") == -1);
+    CHECK(SizeNamed("15x200") == 2 && SizeNamed("60x200") == 9 && SizeNamed("rebar_200") == -1);
     {   // on the lines, and its top over the ground
         Field f;
         const Spot s = Stand(f, {}, SizeNamed("15x200"), 0, 1.07, 2.1);

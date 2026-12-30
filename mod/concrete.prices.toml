@@ -7,7 +7,7 @@ conc_batch_plant = 180000
 
 [goods]                          # paid for once
 conc_boards_15cm = 210
-conc_boards_30cm = 290
+conc_boards_30cm = 360
 conc_plywood_60cm = 260
 conc_rebar = 130
 conc_cement = 190
@@ -39,7 +39,7 @@ conc_mixer_trailer = "Mixes small loads on site from gravel and bags of cement. 
 conc_paver = "Lays hot asphalt three metres wide as it drives."
 conc_batch_plant = "Fills mixer trucks with concrete and pavers with hot asphalt."
 conc_boards_15cm = "20 boards of half a metre to three metres, with braces. For slabs, walks and curbs."
-conc_boards_30cm = "12 boards of one to three metres, with braces. For thick pads and footings."
+conc_boards_30cm = "20 boards of half a metre to three metres, with braces. For thick pads, footings and sloping ground."
 conc_plywood_60cm = "8 sheets of one and two metres, with braces. For deep footings and low walls."
 conc_rebar = "24 bars of two metres and 12 of one metre. Lay them in the form before you pour."
 conc_cement = "For the towed mixer. Four bags make one load."

@@ -131,7 +131,7 @@ Spot Stand(Land& land, const std::vector<Board>& standing, int size, int side, d
     char why[96];
     if (Taken(b, near_by)) s.why = "A board stands there already";
     else if (s.high - s.low > tall * LEVEL) {
-        snprintf(why, sizeof why, tall < .5 ? "The ground is %.0f cm out of level here. Smooth it, or use higher boards" : "The ground is %.0f cm out of level here. Smooth it first", std::ceil((s.high - s.low) * 100));
+        snprintf(why, sizeof why, tall < .5 ? "The ground is %.0f cm out of level here. Dig it level, or use higher boards" : "The ground is %.0f cm out of level here. Dig it level first", std::ceil((s.high - s.low) * 100));
         s.why = why;
     } else if (!Room(&b, near_by, land.cell)) s.why = "The braces of another board are in the way";
     return s;

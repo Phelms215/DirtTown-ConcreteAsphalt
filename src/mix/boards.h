@@ -6,7 +6,7 @@
 
 namespace mix {
 struct Size { int high, lng; };                                    // cm
-constexpr Size SIZES[] = { { 15, 50 }, { 15, 100 }, { 15, 200 }, { 15, 300 }, { 30, 100 }, { 30, 200 }, { 30, 300 }, { 60, 100 }, { 60, 200 } };
+constexpr Size SIZES[] = { { 15, 50 }, { 15, 100 }, { 15, 200 }, { 15, 300 }, { 30, 50 }, { 30, 100 }, { 30, 200 }, { 30, 300 }, { 60, 100 }, { 60, 200 } };
 constexpr int SIZE_COUNT = sizeof SIZES / sizeof *SIZES;
 int SizeNamed(const std::string& name);                            // "15x200". -1: none of these
 

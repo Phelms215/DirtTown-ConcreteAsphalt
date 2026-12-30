@@ -10,7 +10,7 @@ STRAP, PALLET = (60, 62, 66), (178, 140, 92)
 STAKES = {'cut': (225, 50, 35), 'fill': (50, 120, 240), 'fits': (70, 210, 90), 'edge': (60, 220, 255)}
 
 # What lies in a pile, from the bottom up. Each layer is one row 3 m long (2 m for plywood), as many of them side by side as the pile is wide
-PILES = {15: (2, [(300,), (300,), (200, 100), (100, 200), (50, 100, 100, 50)]), 30: (2, [(300,), (300,), (200, 100), (100, 200)]), 60: (1, [(200,)] * 4 + [(100, 100)] * 2)}
+PILES = {15: (2, [(300,), (300,), (200, 100), (100, 200), (50, 100, 100, 50)]), 30: (2, [(300,), (300,), (200, 100), (100, 200), (50, 100, 100, 50)]), 60: (1, [(200,)] * 4 + [(100, 100)] * 2)}
 BARS, BAGS = {200: 24, 100: 12}, 16
 
 def dunnage(p, w, zs, h=.05):
@@ -132,7 +132,7 @@ def main(models, store):
         ids.append(name)
     metres = lambda h: PILES[h][0] * sum(sum(r) for r in PILES[h][1]) / 100
     item('conc_boards_15cm', 'Form Boards 15 cm, 0.5 to 3 m', pile, metres(15) * .15 * PLANK * 500, 15)
-    item('conc_boards_30cm', 'Form Boards 30 cm, 1 to 3 m', pile, metres(30) * .30 * PLANK * 500, 30)
+    item('conc_boards_30cm', 'Form Boards 30 cm, 0.5 to 3 m', pile, metres(30) * .30 * PLANK * 500, 30)
     item('conc_plywood_60cm', 'Plywood Forms 60 cm, 1 and 2 m', pile, metres(60) * 9.5, 60)
     item('conc_rebar', 'Rebar, 1 and 2 m', steel, sum(l / 100 * n for l, n in BARS.items()) * 1.6)
     item('conc_cement', 'Cement, 16 bags of 25 kg', cement, 25 * BAGS + 15)

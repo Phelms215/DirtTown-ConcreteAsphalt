@@ -30,7 +30,7 @@ static std::string card, state_, work_, turn_, toast, save_file;
 static std::vector<std::string> toasts;
 static void (*tick)(uintptr_t); static void (*draw)(uintptr_t);
 static int drawn = 0;
-static bool thin_ones = false;                                     // whether the game makes thin pieces
+static bool thin_ones = false;                                     // whether the game takes the first size of each piece
 
 static Pose PoseAt(double x, double y, double z, double yaw) { return host::Upright(x, y, z, yaw); }
 static void Carry() {                                              // what is in the arms goes along, turned as its grip says
@@ -60,11 +60,16 @@ size_t Cells(uintptr_t) { return 100; }
 size_t Topped(uintptr_t, size_t, size_t, int) { return 16; }
 int Material(uintptr_t, const char* n) { return !strcmp(n, "concrete") ? 7 : !strcmp(n, "asphalt") ? 8 : -1; }
 static bool Made(const Half& h, const double at[3], float yaw) {
-    if (!thin_ones && std::min({ h.x, h.y, h.z }) < .05f) return false;
+    if (!thin_ones && std::min({ h.x, h.y, h.z }) < .0545f) return false;
     rocks.push_back({ h, PoseAt(at[0], at[1], at[2], yaw), true });
     return true;
 }
-bool AddPiece(uintptr_t, const Half& h, float kg, const double at[3], float yaw) { CHECK(kg > 0); return Made(h, at, yaw); }
+bool AddPiece(uintptr_t, const Half& h, float kg, const double at[3], float yaw) {
+    CHECK(kg > 0);
+    const bool enough = 2 * std::min({ h.x, h.y, h.z }) >= .1f && 8 * h.x * h.y * h.z * .97f >= .0131f;      // as the game wants it
+    CHECK(enough);
+    return enough && Made(h, at, yaw);
+}
 bool AddBar(uintptr_t, const Half& h, const float cross[4][2], float kg, const double at[3], float yaw) {
     CHECK(kg > 0 && cross[3][0] > -1 && cross[3][0] <= 1);
     const bool enough = 8 * h.x * h.y * h.z * .97f * (3 + cross[3][0]) / 4 >= .0131f;   // the game makes none under 13 litres
@@ -223,7 +228,7 @@ int main(int n, char**) {
     std::ofstream(save_file) << "game";
     DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr);
     Step(90);
-    CHECK(tools.size() == 42 && rocks.empty());
+    CHECK(tools.size() == 45 && rocks.empty());
 
     // a pile comes to rest and comes apart
     Mach pile{ "conc_boards_15cm", 12, 12, .3, {}, {} };
