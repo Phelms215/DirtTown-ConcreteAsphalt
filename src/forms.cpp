@@ -93,7 +93,7 @@ static void Scan() {
     int back = -1;
     mix::Board goes;
     const int in_arms = game::Carried(site);
-    for (size_t i = 0; i < game::Rocks(site); i++) {
+    for (const size_t i : game::Pieces(site)) {
         mix::Board b;
         if ((int)i == in_arms || !Stands(i, &b)) continue;
         const auto was = std::find_if(all.begin(), all.end(), [&](const mix::Board& o) { return Same(o, b); });
@@ -107,7 +107,7 @@ static void Scan() {
     }
     if (now.size() < all.size()) for (const mix::Board& o : std::vector<mix::Board>(all)) {
         if (std::any_of(now.begin(), now.end(), [&](const mix::Board& b) { return Same(o, b); })) continue;
-        for (size_t i = 0; i < game::Rocks(site); i++) {
+        for (const size_t i : game::Pieces(site)) {
             if ((int)i == in_arms || std::find(stand.begin(), stand.end(), i) != stand.end() || !Shifted(i, o)) continue;
             now.push_back(o);
             stand.push_back(i);
@@ -116,7 +116,7 @@ static void Scan() {
         }
     }
     if (back >= 0) Back((size_t)back, goes);
-    else for (size_t i = 0; i < game::Rocks(site); i++) if ((int)i != in_arms && std::find(stand.begin(), stand.end(), i) == stand.end() && Fallen(i)) break;
+    else for (const size_t i : game::Pieces(site)) if ((int)i != in_arms && std::find(stand.begin(), stand.end(), i) == stand.end() && Fallen(i)) break;
     if (!same || now.size() != all.size()) Now(std::move(now));
 }
 // Lifted with the game's own key: it is a flat board then, or it goes back when wet concrete leans on it
@@ -124,7 +124,7 @@ static void Lifted(int rock) {
     int size, cuts;
     if (rock < 0 || !pieces::Variant((size_t)rock, &size, &cuts)) return;
     std::vector<mix::Board> left;                                  // which one it was: the one that is no longer in its place
-    for (size_t i = 0; i < game::Rocks(site); i++) if (mix::Board b; (int)i != rock && Stands(i, &b)) left.push_back(b);
+    for (const size_t i : game::Pieces(site)) if (mix::Board b; (int)i != rock && Stands(i, &b)) left.push_back(b);
     const auto was = std::find_if(all.begin(), all.end(), [&](const mix::Board& b) {
         return b.size == size && std::none_of(left.begin(), left.end(), [&](const mix::Board& o) { return Same(o, b); }); });
     pieces::UseUp();
@@ -188,7 +188,7 @@ void Held(int size, HandHeld* h) {
     if (!ghost.ok) { ml->Toast(why.c_str()); return; }
     std::vector<mix::Board> now = all;
     if (const int g = ghost.spot.gives; g >= 0 && (size_t)g < now.size()) {      // the one round the corner gets out of its way
-        for (size_t r = 0; r < game::Rocks(site); r++) if (mix::Board o; Stands(r, &o) && Same(o, now[(size_t)g])) { game::RemoveRock(site, r); break; }
+        for (const size_t r : game::Pieces(site)) if (mix::Board o; Stands(r, &o) && Same(o, now[(size_t)g])) { game::RemoveRock(site, r); break; }
         now[(size_t)g].cut = ghost.spot.gives_cut;
         pieces::PutBoard(now[(size_t)g], High(now[(size_t)g]));
     }
@@ -239,7 +239,7 @@ bool Empty(bool can_press) {
     Card(pieces::Title(b.size).c_str(), State(b), wet > 0 ? nullptr : "Take it down", nullptr, wet > 0 ? "It stays until the concrete is hard" : nullptr);
     if (!work_pressed || !can_press) return true;
     if (wet > 0) { ml->Toast("The concrete against it is still wet"); return true; }
-    for (size_t r = 0; r < game::Rocks(site); r++) {
+    for (const size_t r : game::Pieces(site)) {
         mix::Board o;
         if ((!Stands(r, &o) || !Same(o, b)) && !Shifted(r, b)) continue;
         if (!game::RemoveRock(site, r)) break;
@@ -274,7 +274,7 @@ static void Cage(const mix::Spot& s, int model) {                  // the edges 
     for (int k = 0; k < 3; k++) DrawBar(model, p[0][k], p[1][k], k == 2 ? .03 : .015, k == 2 ? .03 : .015);
 }
 void Draw(int in_arms) {
-    for (size_t i = 0; i < game::Rocks(site); i++) {
+    for (const size_t i : game::Pieces(site)) {
         int size, cuts;
         Pose p;
         mix::Board b;

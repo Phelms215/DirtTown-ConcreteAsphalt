@@ -80,6 +80,7 @@ bool AddBar(uintptr_t, const Half& h, const float cross[4][2], float kg, const d
 bool IsPiece(uintptr_t, size_t i, const Half& h) { const Half& o = rocks[i].h; return rocks[i].ours && std::fabs(o.x - h.x) < 5e-4f && std::fabs(o.y - h.y) < 5e-4f && std::fabs(o.z - h.z) < 5e-4f; }
 void CallPiece(const Half&, const char* w) { CHECK(strlen(w) == 4); }
 size_t Rocks(uintptr_t) { return rocks.size(); }
+std::vector<size_t> Pieces(uintptr_t) { std::vector<size_t> v; for (size_t i = 0; i < rocks.size(); i++) if (rocks[i].ours) v.push_back(i); return v; }
 bool RockAt(uintptr_t, size_t i, Pose* out) { if (i >= rocks.size()) return false; *out = rocks[i].p; return true; }
 bool RockHalf(uintptr_t, size_t i, Half* out) { if (i >= rocks.size()) return false; *out = rocks[i].h; return true; }
 bool RemoveRock(uintptr_t, size_t i) {
