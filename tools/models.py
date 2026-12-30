@@ -104,7 +104,7 @@ def figures():
     t += '[screed]                      # its lower edge, and one of its two grips; the other is at -z\nsole = %g\ngrip = %s\nhalf = [0.022, 0.1, 1.0]\n\n' % (boards.SOLE, v(boards.GRIP))
     t += '[bag]\nhalf = %s\nkg = 25\n\n[bar]\nradius = 0.0102\nkg_m = 1.6\n' % v(boards.BAG)
     out = []
-    for h, name in ((15, 'conc_boards_15'), (30, 'conc_boards_30'), (60, 'conc_plywood_60')):
+    for h, name in ((15, 'conc_boards_15cm'), (30, 'conc_boards_30cm'), (60, 'conc_plywood_60cm')):
         wide, layers = PILES[h]; all_ = [l for row in layers for l in row] * wide
         out += [(name, '%dx%d' % (h, l), all_.count(l)) for l in sorted(set(all_), reverse=True)]
     out += [('conc_rebar', 'rebar_%d' % l, n) for l, n in BARS.items()] + [('conc_cement', 'cement_bag', BAGS), ('conc_float', 'float', 1), ('conc_screed', 'screed', 1)]
@@ -131,9 +131,9 @@ def main(models, store):
         with open(os.path.join(store, name + '.toml'), 'w') as f: f.write(text)
         ids.append(name)
     metres = lambda h: PILES[h][0] * sum(sum(r) for r in PILES[h][1]) / 100
-    item('conc_boards_15', 'Form Boards 15 cm, 0.5 to 3 m', pile, metres(15) * .15 * PLANK * 500, 15)
-    item('conc_boards_30', 'Form Boards 30 cm, 1 to 3 m', pile, metres(30) * .30 * PLANK * 500, 30)
-    item('conc_plywood_60', 'Plywood Forms 60 cm, 1 and 2 m', pile, metres(60) * 9.5, 60)
+    item('conc_boards_15cm', 'Form Boards 15 cm, 0.5 to 3 m', pile, metres(15) * .15 * PLANK * 500, 15)
+    item('conc_boards_30cm', 'Form Boards 30 cm, 1 to 3 m', pile, metres(30) * .30 * PLANK * 500, 30)
+    item('conc_plywood_60cm', 'Plywood Forms 60 cm, 1 and 2 m', pile, metres(60) * 9.5, 60)
     item('conc_rebar', 'Rebar, 1 and 2 m', steel, sum(l / 100 * n for l, n in BARS.items()) * 1.6)
     item('conc_cement', 'Cement, 16 bags of 25 kg', cement, 25 * BAGS + 15)
     lying = lambda shape, up: lambda p: (shape(p), p.tris.__setitem__(slice(None), [(*(tuple(np.add(q, (0, up, 0))) for q in t[:3]), *t[3:]) for t in p.tris]))[0]

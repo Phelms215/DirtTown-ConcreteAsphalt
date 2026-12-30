@@ -220,7 +220,7 @@ int main(int n, char**) {
     CHECK(tools.size() == 42 && rocks.empty());
 
     // a pile comes to rest and comes apart
-    Mach pile{ "conc_boards_15", 12, 12, .3, {}, {} };
+    Mach pile{ "conc_boards_15cm", 12, 12, .3, {}, {} };
     machines.push_back(&pile);
     Step(120);
     CHECK(machines.empty() && rocks.size() == 20);

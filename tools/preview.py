@@ -97,10 +97,10 @@ if __name__ == '__main__':
         sheet(f'{OUT}/tools.png', [draw([g2] + P, (1.8, 1.3, 2.2), (-.1, 0, .1)), draw([g2] + P, (-2.0, 1.0, -1.8), (-.1, 0, 0)), draw([g] + use, (1.9, 1.0, .6), (0, .45, -.7)), draw([m('cement_bag')], (.6, .5, .7), (0, 0, 0))])
     two = lambda name, F, a, b, at, **k: sheet(f'{OUT}/{name}.png', [draw(F, a, at, **k), draw(F, b, at, **k)])
     if want('piles'):
-        g = ground(-3, 9, -3, 3); F = [put(s(n), (x, 0, 0)) for n, x in (('conc_boards_15', 0), ('conc_boards_30', 1.1), ('conc_plywood_60', 2.3), ('conc_rebar', 3.2), ('conc_cement', 4.2), ('conc_float', 5.2), ('conc_screed', 5.9))]
+        g = ground(-3, 9, -3, 3); F = [put(s(n), (x, 0, 0)) for n, x in (('conc_boards_15cm', 0), ('conc_boards_30cm', 1.1), ('conc_plywood_60cm', 2.3), ('conc_rebar', 3.2), ('conc_cement', 4.2), ('conc_float', 5.2), ('conc_screed', 5.9))]
         two('piles', [g] + F, (6.2, 2.4, 4.6), (-.8, 2.2, -4.4), (2.8, .2, 0)); two('piles_near', [g] + F, (2.4, 1.0, 2.6), (5.2, 1.0, 1.8), (3.5, .15, .4))
         two('cement', [g, s('conc_cement')], (1.3, 1.1, 1.5), (-1.4, .8, -1.2), (0, .3, 0))
-        for n in ('conc_boards_15', 'conc_boards_30', 'conc_plywood_60', 'conc_rebar'): print(n, 'flicker', len(flicker([s(n)])))
+        for n in ('conc_boards_15cm', 'conc_boards_30cm', 'conc_plywood_60cm', 'conc_rebar'): print(n, 'flicker', len(flicker([s(n)])))
     if want('trailer'):
         lean = np.radians(25); drum = (0, np.sin(lean), -np.cos(lean)); g = ground(-4, 4, -5, 6); pose = lambda tip, spin: s('conc_mixer_trailer', turn={'cradle': rot((-1, 0, 0), tip), 'drum': rot(drum, spin)})
         barrow = [put(load(x), (0, 0, z)) for x, z in ((os.environ['BARROW'], -.72),)] if 'BARROW' in os.environ else []

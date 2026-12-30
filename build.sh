@@ -23,6 +23,7 @@ cp "$W/concrete_example.dll" sdk/example/mod.toml build/concrete_example/
 python3 tools/models.py build/concrete/concrete_models build/concrete_asphalt_items/official/concrete_asphalt
 [ -d mod/items ] && cp -r mod/items/. build/concrete_asphalt_items/official/concrete_asphalt/
 sed -e 's/^name = .*/name = "Concrete \& Asphalt, station items"/' -e 's/^description = .*/description = "The boards, tools, mixers and the paver at the station. Belongs to Concrete \& Asphalt."/' -e '/^requires/d' -e '/^events/,$d' mod/mod.toml > build/concrete_asphalt_items/mod.toml
+! grep -hE '^id = ".*_[0-9]+"' build/concrete_asphalt_items/official/concrete_asphalt/mod.toml || { echo "the game refuses items whose name ends in _ and digits"; exit 1; }
 rm -rf "$W"; echo "built build/concrete"
 if [ "$1" = zip ]; then      # the download: build/ConcreteAsphalt-<version>.zip
   python3 - <<'P'
