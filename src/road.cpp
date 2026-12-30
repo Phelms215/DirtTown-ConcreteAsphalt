@@ -16,9 +16,11 @@ static std::vector<Stretch> all;
 static unsigned plan = ~0u;
 static size_t turn = 0;
 static int gravel = -1;
+constexpr size_t STRIP = 30000;                                    // cells
+static size_t scanned = 0, black = 0;
 
 void Open() {
-    all.clear(); plan = ~0u; turn = 0;
+    all.clear(); plan = ~0u; turn = 0; scanned = black = 0;
     gravel = game::Material(site, "gravel");
 }
 static void Read() {
@@ -39,7 +41,17 @@ static void Read() {
     }
     company::Roads(built);
 }
+static void Lots() {                                               // a strip of the map each tick: any paver's asphalt counts, not only ours
+    if (land.asphalt < 0 || !company::Playing()) return;
+    const size_t all_cells = game::Cells(site);
+    black += game::Topped(site, scanned, STRIP, land.asphalt);
+    scanned += STRIP;
+    if (scanned < all_cells) return;
+    company::Asphalt((double)black * land.cell * land.cell);
+    scanned = black = 0;
+}
 void Tick() {                                                      // one stretch at a time
+    Lots();
     if (!planner || ticks % 10 || !*planner->Map()) return;
     Read();
     for (size_t looked = 0; looked < all.size(); looked++) {

@@ -56,6 +56,8 @@ float CellSize(uintptr_t) { return .25f; }
 float Ground(uintptr_t, double x, double z) { return (float)High(*field, field->Cell(x, z)); }
 bool Cell(uintptr_t, double x, double z, Layer out[4], float* base) { return field->Get(x, z, (mix::Layer*)out, base); }
 bool SetCell(uintptr_t, double x, double z, const Layer in[4]) { return field->Set(x, z, (const mix::Layer*)in); }
+size_t Cells(uintptr_t) { return 100; }
+size_t Topped(uintptr_t, size_t, size_t, int) { return 16; }
 int Material(uintptr_t, const char* n) { return !strcmp(n, "concrete") ? 7 : !strcmp(n, "asphalt") ? 8 : -1; }
 static bool Made(const Half& h, const double at[3], float yaw) {
     if (!thin_ones && std::min({ h.x, h.y, h.z }) < .05f) return false;

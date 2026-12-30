@@ -129,9 +129,11 @@ static void Tracks() {                                             // of what dr
     was = std::move(now);
 }
 static void Counts() {
-    double m2 = 0;
+    double m2 = 0, curb = 0;
     for (const mix::Slab& s : ground.Slabs()) if (s.finished) m2 += (double)s.cells.size() * land.cell * land.cell;
+    for (const mix::Slab& s : ground.Slabs()) curb += mix::Curb(s, land.cell);
     company::Slabs(m2);
+    company::Curbs(curb);
     for (uint32_t id : ground.fresh) for (const mix::Slab& s : ground.Slabs()) if (s.id == id)
         ml->Toast(Says("The slab is hard: %.1f m2, %.0f cm thick", (double)s.cells.size() * land.cell * land.cell, s.Thick(land.cell) * 100).c_str());
     ground.fresh.clear();

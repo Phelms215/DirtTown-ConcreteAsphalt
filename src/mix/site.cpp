@@ -584,4 +584,20 @@ void Site::Take(const Kept& k) {
     }
     Look();
 }
+
+double Curb(const Slab& s, double cell) {                          // how wide: the shorter of the runs through a cell, for most of them
+    if (s.cells.empty() || !s.finished) return 0;
+    std::unordered_map<Key, bool, Hash> in;
+    for (const SlabCell& c : s.cells) in[KeyOf(c.at)] = true;
+    std::vector<int> runs;
+    for (const SlabCell& c : s.cells) {
+        int run[2] = { 1, 1 };
+        for (int k = 0; k < 2; k++) for (int way = -1; way <= 1; way += 2)
+            for (int d = 1; d < 5 && in.count(KeyOf({ c.at.x + (k ? 0 : d * way), c.at.z + (k ? d * way : 0) })); d++) run[k]++;
+        runs.push_back(std::min(run[0], run[1]));
+    }
+    std::nth_element(runs.begin(), runs.begin() + runs.size() / 2, runs.end());
+    const double wide = runs[runs.size() / 2] * cell, m = (double)s.cells.size() * cell * cell / wide;
+    return wide <= .8 && m >= 2 * wide ? m : 0;
+}
 }

@@ -34,6 +34,7 @@ struct Slab {
     bool finished = false;                                         // thick enough, and filled up: then it stays so
     double Thick(double cell) const { return cells.empty() ? 0 : m3 / ((double)cells.size() * cell * cell); }
 };
+double Curb(const Slab& s, double cell);                          // its length in metres when it is as narrow as a curb, else 0
 struct Piece { At from; int w = 1, l = 1; double y = 0, dx = 0, dz = 0; int look = 0; };      // of the surface: cells across x and z, its height in the middle, its slopes. look: ROUGH, 1 stiff, SMOOTH
 
 class Site {

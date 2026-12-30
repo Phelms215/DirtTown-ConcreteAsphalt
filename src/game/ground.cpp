@@ -64,6 +64,29 @@ bool SetCell(uintptr_t site, double x, double z, const Layer in[4]) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+size_t Cells(uintptr_t site) {
+    if (!B) return 0;
+    __try { Grid g; return ReadGrid(site, &g) ? (size_t)g.w * g.h : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+size_t Topped(uintptr_t site, size_t from, size_t many, int material) {
+    if (!B) return 0;
+    size_t found = 0;
+    __try {
+        Grid g;
+        if (!ReadGrid(site, &g)) return 0;
+        const auto cell = Fn<const uint8_t* (*)(uintptr_t, uint32_t)>(B->cell);
+        const size_t end = from + many < (size_t)g.w * g.h ? from + many : (size_t)g.w * g.h;
+        for (size_t n = from; n < end; n++) {
+            const uint8_t* p = cell(site + B->grid, (uint32_t)n);
+            if (!p) continue;
+            for (int i = 3; i >= 0; i--) {
+                float thick; memcpy(&thick, p + 0x10 + 4 * i, 4);
+                if (thick > .01f) { found += (p[0xC + i] & 31) == material; break; }
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return found;
+}
 int Material(uintptr_t site, const char* name) {
     if (!B) return -1;
     __try {

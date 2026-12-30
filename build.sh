@@ -17,7 +17,7 @@ B
 sed -i 's/$/\r/' "$W/b.bat"; (cd "$W" && cmd.exe /c b.bat) || { echo "the build failed"; exit 1; }
 rm -rf build; mkdir -p build/concrete build/concrete_example
 # every file here also lies over the game's own of that name, for the loader: so none has a name another mod may use
-cp "$W/concrete.dll" mod/*.toml build/concrete/; mkdir build/concrete/concrete_licenses; cp LICENSE THIRD_PARTY.md build/concrete/concrete_licenses/
+cp -r "$W/concrete.dll" mod/*.toml mod/contracts build/concrete/; mkdir build/concrete/concrete_licenses; cp LICENSE THIRD_PARTY.md build/concrete/concrete_licenses/
 cp "$W/concrete_example.dll" sdk/example/mod.toml build/concrete_example/
 # The loader takes a folder with "official" in it for items alone and leaves its .dll out, so the items have a folder of their own
 python3 tools/models.py build/concrete/concrete_models build/concrete_asphalt_items/official/concrete_asphalt

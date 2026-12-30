@@ -1,0 +1,99 @@
+# Where the shops file our things, and work that goes out for bids, when the Economy mod is installed
+[place]
+conc_mixer_truck = "haul"
+conc_mixer_trailer = "trailers"
+conc_paver = "earth"
+conc_batch_plant = "special"
+conc_boards_15 = "concrete"
+conc_boards_30 = "concrete"
+conc_plywood_60 = "concrete"
+conc_rebar = "concrete"
+conc_cement = "concrete"
+conc_float = "hand_tools"
+conc_screed = "hand_tools"
+
+[[job]]
+id = "curb_run"
+name = "Curb along the road"
+client = "Roads Department"
+text = "Pour a run of curb, no wider than three quarters of a metre. Where along the road is up to you."
+mods = ["Concrete & Asphalt"]
+base = 500
+hours = 8
+reputation = 1
+name_counts = 0.3
+
+[[job_goal]]
+job = "curb_run"
+metric = "curb_m"
+text = "Curb, m"
+from = 6
+to = 24
+step = 3
+each = 130
+material = 30
+
+[[job]]
+id = "small_pads"
+name = "Pads for sheds"
+client = "Gravel & Garden Co-op"
+text = "Level concrete pads for our sheds. We put the sheds on them ourselves."
+mods = ["Concrete & Asphalt"]
+base = 900
+hours = 10
+reputation = 1
+name_counts = 0.4
+
+[[job_goal]]
+job = "small_pads"
+metric = "pad_m2"
+text = "Concrete pads, m2"
+from = 9
+to = 36
+step = 9
+each = 260
+material = 55
+
+[[job]]
+id = "asphalt_lot"
+name = "A paved lot"
+client = "Sunday Market"
+text = "We are tired of the mud. Pave us a place to park."
+mods = ["Concrete & Asphalt"]
+base = 2500
+hours = 14
+reputation = 2
+needs_reputation = 3
+name_counts = 0.5
+
+[[job_goal]]
+job = "asphalt_lot"
+metric = "asphalt_m2"
+text = "Asphalt laid, m2"
+from = 45
+to = 180
+step = 45
+each = 95
+material = 30
+
+[[job]]
+id = "access_road"
+name = "An access road"
+client = "Ridge Quarry"
+text = "Our trucks sink to the axles. Build us a road they can use, from wherever you like to wherever you must. Plan it first."
+mods = ["Concrete & Asphalt", "Planner"]
+base = 6000
+hours = 24
+reputation = 4
+needs_reputation = 6
+name_counts = 0.6
+
+[[job_goal]]
+job = "access_road"
+metric = "road_m"
+text = "Road, m"
+from = 40
+to = 160
+step = 20
+each = 420
+material = 170

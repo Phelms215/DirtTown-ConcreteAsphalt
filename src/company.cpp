@@ -8,7 +8,9 @@ namespace company {
 static const EconomyApi* economy = nullptr;
 static const char* const PADS = "pad_m2";
 static const char* const ROADS = "road_m";
-static bool Playing() { return economy && economy->Founded(); }
+static const char* const CURBS = "curb_m";
+static const char* const LOTS = "asphalt_m2";
+bool Playing() { return economy && economy->Founded(); }
 
 void Join() {
     economy = EconomyBind();
@@ -22,6 +24,8 @@ void Join() {
     }
     economy->Counts(PADS);
     economy->Counts(ROADS);
+    economy->Counts(CURBS);
+    economy->Counts(LOTS);
 }
 bool WindowOpen() { return economy && economy->IsOpen(); }
 double Affords(const char* what, double most) {
@@ -35,6 +39,8 @@ void Charge(const char* what, double m3) {
     if (!economy->Charge(what, m3, why.c_str())) host::ml->Log(host::MOD, "could not charge %s", why.c_str());
 }
 void Slabs(double m2) { if (economy) economy->Measure(PADS, m2); }
+void Curbs(double m) { if (economy) economy->Measure(CURBS, m); }
+void Asphalt(double m2) { if (economy) economy->Measure(LOTS, m2); }
 void Roads(double m) { if (economy) economy->Measure(ROADS, m); }
 
 void Keep(uintptr_t machine, double m3, double age) {

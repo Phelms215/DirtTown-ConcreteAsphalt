@@ -32,6 +32,8 @@ float CellSize(uintptr_t site);                                    // 0: there i
 float Ground(uintptr_t site, double x, double z);                  // height in metres; not a number off the map
 bool Cell(uintptr_t site, double x, double z, Layer out[4], float* base);
 bool SetCell(uintptr_t site, double x, double z, const Layer in[4]);      // the game shows it a tick later
+size_t Cells(uintptr_t site);                                      // how many the map has
+size_t Topped(uintptr_t site, size_t from, size_t many, int material);      // of these, how many have this one on top
 int Material(uintptr_t site, const char* name);                    // its number on this map, or -1
 
 // ---- loose pieces. To the game each is a rock with corners of ours, so it carries, stacks, rides in a bed and is saved with

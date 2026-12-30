@@ -10,6 +10,9 @@ bool WindowOpen();                                                 // its window
 double Affords(const char* what, double most);                     // how many m3 there is money for
 void Charge(const char* what, double m3);
 void Slabs(double m2);                                             // finished concrete on this map now
+void Curbs(double m);
+void Asphalt(double m2);                                           // all of it that lies open on this map, whoever laid it
+bool Playing();
 void Roads(double m);                                              // metres of road that are built
 // What a truck has in it goes along to another map
 void Keep(uintptr_t machine, double m3, double age);

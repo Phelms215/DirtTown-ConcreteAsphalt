@@ -3,7 +3,16 @@
 
 static double Level(const Site& s, At a) { const Wet* w = s.WetAt(a); return w ? w->ground + w->m : 0; }
 
+static Slab Strip(int w, int l, bool bent = false) {
+    Slab s; s.finished = true;
+    for (int x = 0; x < w; x++) for (int z = 0; z < l; z++) s.cells.push_back({ { x, z } });
+    if (bent) for (int x = w; x < l; x++) for (int z = 0; z < w; z++) s.cells.push_back({ { x, z } });
+    return s;
+}
 int main() {
+    CHECK(Near(Curb(Strip(2, 36), .25), 9, 1e-6) && Near(Curb(Strip(36, 1), .25), 9, 1e-6));      // a curb, along and across
+    CHECK(Curb(Strip(12, 12), .25) == 0 && Curb(Strip(2, 2), .25) == 0 && Curb(Strip(4, 40), .25) == 0);      // a pad, a footing, a walk
+    CHECK(std::fabs(Curb(Strip(2, 20, true), .25) - 9.6) < .3);   // round a corner
     const Box pad{ 0, 0, 12, 12 };                                 // 3 x 3 m
     {   // a rectangle
         Field f; Site s(f);

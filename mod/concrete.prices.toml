@@ -1,0 +1,54 @@
+# Whole dollars out of the company's money, when the Economy mod is installed. The player's own economy/prices.toml goes over it.
+[machines]                       # the company owns or hires each one
+conc_mixer_truck = 145000
+conc_mixer_trailer = 8500
+conc_paver = 210000
+conc_batch_plant = 180000
+
+[goods]                          # paid for once
+conc_boards_15 = 210
+conc_boards_30 = 290
+conc_plywood_60 = 260
+conc_rebar = 130
+conc_cement = 190
+conc_float = 95
+conc_screed = 120
+
+[mix]                            # per m3. This mod charges for them itself, when a truck is filled
+ready_mix = 160
+hot_mix = 220
+
+[names]
+conc_mixer_truck = "Concrete mixer truck"
+conc_mixer_trailer = "Towed concrete mixer"
+conc_paver = "Asphalt paver"
+conc_batch_plant = "Batch plant"
+conc_boards_15 = "Form boards, 15 cm high"
+conc_boards_30 = "Form boards, 30 cm high"
+conc_plywood_60 = "Plywood forms, 60 cm high"
+conc_rebar = "Rebar, 36 bars"
+conc_cement = "Cement, 16 bags"
+conc_float = "Concrete float"
+conc_screed = "Screed, 2 m"
+ready_mix = "Concrete, m3"
+hot_mix = "Hot asphalt, m3"
+
+[about]
+conc_mixer_truck = "Fetches 7 m3 of concrete from a batch plant and pours it down its chute."
+conc_mixer_trailer = "Mixes small loads on site from gravel and bags of cement. Tip it into a wheelbarrow or straight over a form."
+conc_paver = "Lays hot asphalt three metres wide as it drives."
+conc_batch_plant = "Fills mixer trucks with concrete and pavers with hot asphalt."
+conc_boards_15 = "20 boards of half a metre to three metres, with braces. For slabs, walks and curbs."
+conc_boards_30 = "12 boards of one to three metres, with braces. For thick pads and footings."
+conc_plywood_60 = "8 sheets of one and two metres, with braces. For deep footings and low walls."
+conc_rebar = "24 bars of two metres and 12 of one metre. Lay them in the form before you pour."
+conc_cement = "For the towed mixer. Four bags make one load."
+conc_float = "Smooths fresh concrete once it has stiffened a little."
+conc_screed = "Draws fresh concrete level with the top of the form."
+
+[needs]
+conc_mixer_truck = "a batch plant to fill it"
+conc_mixer_trailer = "a truck to tow it, cement and gravel"
+conc_paver = "a batch plant to fill it"
+conc_float = "forms and concrete"
+conc_screed = "forms and concrete"
