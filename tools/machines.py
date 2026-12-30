@@ -148,7 +148,7 @@ def trailer(out):
     M += joint('drum_tip', 'hinge', 'frame', 'cradle', HANG, (-1, 0, 0), 0, TIPS) + joint('drum', 'hinge', 'cradle', 'drum', HANG, OUT_)
     M += joint('jack', 'slider', 'frame', 'jack_leg', (0, .6, 2.72), (0, -1, 0), 0, .5)
     M += ram('drum_tip', 25, 4000, pump='hand') + ram('drum', 150, 600, pump='hand') + '[[ram]]\nname = "jack_ram"\njoint = "jack"\npump = "hand"\nrate = 0.1\nrelief = 30000\n\n'
-    M += '[tow_eye]\neye = [0, 0.56, 3.46]\nlike = "trailer"\njack = "jack"\nreach = 0.35\nreach_y = 0.54\ndraw_rate = 0.5\nyaw_max_deg = 70\npitch_max_deg = 26\nroll_max_deg = 18\n\n'
+    M += '[tow_eye]\neye = [0, 0.56, 3.46]\nlike = "trailer"\njack = "jack"\nreach = 0.8\nreach_y = 0.95\ndraw_rate = 0.5\nyaw_max_deg = 70\npitch_max_deg = 26\nroll_max_deg = 18\n\n'
     M += '[wheels]\nradius = 0.4\nwidth = 0.18\nrim_radius = 0.22\nmass = 28\ntyre_freq = 3.2\ntyre_pressure = 220\nfriction = 1.3\nwear = 2\ncompact_depth = 0.05\nbrake_torque = 2500\n\n[[axle]]\nname = "axle"\nbody = "frame"\nz = 0\ny = 0.4\ntrack = %g\nmount = "tyre"\n\n' % TRACK
     for s, a in ((1, 'left'), (-1, 'right')):
         for z, e in ((.75, 'front'), (-.42, 'rear')): M += '[[recovery]]\nbody = "frame"\nside = "%s"\nname = "%s %s tie-down"\nat = %s\nthrough = [0, 1, 0]\ndrawn = false\n\n' % (a, a, e, vec((s * .52, FY + .08, z)))
