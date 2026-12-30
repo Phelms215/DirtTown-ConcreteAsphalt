@@ -1,0 +1,115 @@
+"""Draws the built models as PNG pictures, to look at them without the game. usage: preview.py <models folder> <items folder> <folder for the pictures> [name ...]"""
+import os, struct, sys, zlib
+import numpy as np
+
+def rot(axis, deg):
+    a = np.array(axis, float); a /= np.linalg.norm(a); t = np.radians(deg); K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
+
+def load(path, turn={}):
+    """The triangles of a .mesh file and their colours. turn: a part's name to its rotation."""
+    b = open(path, 'rb').read(); _, _, n, ns, nv, ni = struct.unpack_from('<4s5I', b); o = 24; P = []
+    for _ in range(n): P.append((b[o:o + 32].split(b'\0')[0].decode(), *struct.unpack_from('<i7f', b, o + 32))); o += 64
+    S = [struct.unpack_from('<5I', b, o + 20 * i) for i in range(ns)]; o += 20 * ns
+    W = np.frombuffer(b, np.dtype([('p', '<3f4'), ('n', '<3f4'), ('c', 'u1', 4)]), nv, o); I = np.frombuffer(b, '<u4', ni, o + 28 * nv)
+    at, T, C = {}, [], []
+    for i, (name, parent, x, y, z, *_) in enumerate(P):
+        R, t = at[parent] if parent >= 0 else (np.eye(3), np.zeros(3)); at[i] = (R @ turn.get(name, np.eye(3)), R @ (x, y, z) + t)
+    for part, _, first, count, _ in S:
+        q = W[I[first:first + count]]; T.append((q['p'] @ at[part][0].T + at[part][1]).reshape(-1, 3, 3)); C.append(q['c'][::3, :3])
+    return np.concatenate(T).astype(float), np.concatenate(C).astype(float)
+
+def put(mesh, at=(0, 0, 0), yaw=0, scale=(1, 1, 1), pitch=0): R = rot((0, 1, 0), yaw) @ rot((1, 0, 0), pitch); return (mesh[0] * scale) @ R.T + at, mesh[1]
+def ground(x0, x1, z0, z1, n=1.0, y=-.002):
+    T, C = [], []
+    for i, x in enumerate(np.arange(x0, x1, n)):
+        for k, z in enumerate(np.arange(z0, z1, n)):
+            a, b, c, d = (x, y, z), (x, y, z + n), (x + n, y, z + n), (x + n, y, z); T += [(a, b, c), (a, c, d)]; C += [(146, 120, 88) if (i + k) % 2 else (140, 114, 83)] * 2
+    return np.array(T, float), np.array(C, float)
+
+def draw(meshes, eye, at, w=900, h=640, f=2.1, fine=2):
+    T = np.concatenate([m[0] for m in meshes]); C = np.concatenate([m[1] for m in meshes]); W, H = w * fine, h * fine
+    eye, at = np.array(eye, float), np.array(at, float); z = at - eye; z /= np.linalg.norm(z); x = np.cross(z, (0, 1, 0)); x /= np.linalg.norm(x); y = np.cross(x, z)
+    N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12; keep = ((T - eye) @ z > .02).all(1) & (np.einsum('ij,ij->i', N, T[:, 0] - eye) < 0)
+    T, C, N = T[keep], C[keep], N[keep]; L = np.array([.45, .8, .4]); L /= np.linalg.norm(L); col = C * (.45 + .55 * np.clip(N @ L, 0, 1))[:, None]
+    Q = T - eye; cz = Q @ z; X = W / 2 + Q @ x / cz * f * H / 2; Y = H / 2 - Q @ y / cz * f * H / 2; img = np.full((H, W, 3), (176, 198, 214), float); zb = np.zeros((H, W))
+    for i in range(len(T)):
+        px, py, iz = X[i], Y[i], 1 / cz[i]; x0, x1, y0, y1 = max(int(px.min()), 0), min(int(px.max()) + 1, W - 1), max(int(py.min()), 0), min(int(py.max()) + 1, H - 1)
+        if x0 > x1 or y0 > y1: continue
+        d = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0])
+        if abs(d) < 1e-9: continue
+        gx, gy = np.arange(x0, x1 + 1)[None] + .5, np.arange(y0, y1 + 1)[:, None] + .5
+        u = ((gx - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (gy - py[0])) / d; v = ((px[1] - px[0]) * (gy - py[0]) - (gx - px[0]) * (py[1] - py[0])) / d
+        q = iz[0] + u * (iz[1] - iz[0]) + v * (iz[2] - iz[0]); zz = zb[y0:y1 + 1, x0:x1 + 1]; m = (u >= 0) & (v >= 0) & (u + v <= 1) & (q > zz); zz[m] = q[m]; img[y0:y1 + 1, x0:x1 + 1][m] = col[i]
+    return img.reshape(h, fine, w, fine, 3).mean((1, 3)).clip(0, 255).astype('u1')
+
+def png(path, a):
+    h, w, _ = a.shape; raw = b''.join(b'\0' + a[i].tobytes() for i in range(h)); c = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    with open(path, 'wb') as f: f.write(b'\x89PNG\r\n\x1a\n' + c(b'IHDR', struct.pack('>2I5B', w, h, 8, 2, 0, 0, 0)) + c(b'IDAT', zlib.compress(raw)) + c(b'IEND', b''))
+def sheet(path, pictures, across=2):
+    rows = [np.concatenate(pictures[i:i + across], 1) for i in range(0, len(pictures), across)]; png(path, np.concatenate([r for r in rows if r.shape == rows[0].shape], 0))
+
+def flicker(meshes, near=.0012):
+    """Pairs of faces that look the same way, lie in one plane, overlap, and differ in colour: those shimmer in the game."""
+    T = np.concatenate([m[0] for m in meshes]); C = np.concatenate([m[1] for m in meshes]); N = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); A = np.linalg.norm(N, axis=1); ok = A > 1e-8; T, C, N = T[ok], C[ok], N[ok] / A[ok][:, None]
+    D = np.einsum('ij,ij->i', N, T[:, 0]); order = np.argsort(D); bad = []
+    for a_, i in enumerate(order):
+        for j in order[a_ + 1:]:
+            if D[j] - D[i] > near: break
+            if N[i] @ N[j] < .9999 or np.abs(C[i] - C[j]).max() < 1: continue
+            u = T[i][1] - T[i][0]; u /= np.linalg.norm(u); v = np.cross(N[i], u); a, b = [np.stack([t @ u, t @ v], 1) for t in (T[i], T[j])]; apart = False
+            for s, o in ((a, b), (b, a)):                                       # do they overlap by more than a millimetre?
+                for k in range(3):
+                    e = s[(k + 1) % 3] - s[k]; m = np.array([-e[1], e[0]]) / (np.linalg.norm(e) + 1e-12); p, q = s @ m, o @ m
+                    apart |= p.max() < q.min() + .001 or q.max() < p.min() + .001
+            if not apart: bad.append((T[i].mean(0).round(3).tolist(), C[i].tolist(), C[j].tolist()))
+    return bad
+
+if __name__ == '__main__':
+    M, S, OUT = sys.argv[1:4]; only = sys.argv[4:]; os.makedirs(OUT, exist_ok=True); m = lambda n, **k: load(f'{M}/{n}.mesh', **k); s = lambda n, **k: load(f'{S}/{n}.mesh', **k); want = lambda n: not only or n in only
+    if want('boards'):
+        a, b = [], []; x = 0
+        for n in ('15_50', '15_100', '15_200', '15_300', '30_100', '30_200', '30_300', '60_100', '60_200'):
+            h, l = map(int, n.split('_')); x += h / 200 + .12; a.append(put(m('board_' + n), (x, .03, 0))); x += h / 200
+            b.append(put(m('form_' + n), (len(b) * .9, 0, 0)))
+        g = ground(-2, 10, -3, 3); sheet(f'{OUT}/boards.png', [draw([g] + a, (1.8, 3.2, 4.2), (1.8, 0, 0)), draw([g] + a, (4.2, 1.2, -2.6), (2.2, 0, 0)), draw([g] + b, (9, 2.6, 4.2), (3.7, .1, -.2)), draw([g] + b, (-1.6, 1.8, 3.2), (3.4, .1, -.2))])
+    def outline(h, sides):                                                      # sides: (corner x, z, yaw, lengths) with the boards' inner faces on the line
+        out = []
+        for x, z, yaw, ls in sides:
+            d = rot((0, 1, 0), yaw) @ (0, 0, 1); p = np.array((x, 0, z), float)
+            for l in ls: out.append(put(m(f'form_{h}_{l}'), p + d * l / 200, yaw)); p = p + d * l / 100
+        return out
+    if want('pads'):
+        # a pad of 3 x 3 m and an L with a corner that points inward; braces are at +x of a board that runs along +z
+        square = lambda h, x, a: [(x + 3, 0, 0, a), (x + 3, 3, -90, a), (x, 3, 180, a), (x, 0, 90, a)]
+        bent = lambda x: [(x + 3, 0, 0, (100,)), (x + 3, 1, -90, (100, 50)), (x + 1.5, 1, 0, (200,)), (x + 1.5, 3, -90, (100, 50)), (x, 3, 180, (300,)), (x, 0, 90, (200, 100))]
+        for name, h, sides in (('pad_15', 15, square(15, 0, (200, 100))), ('pad_30', 30, square(30, 0, (300,))), ('pad_60', 60, square(60, 0, (200, 100))), ('pad_bent_15', 15, bent(0)), ('pad_bent_30', 30, None)):
+            if sides is None: sides = [(3, 0, 0, (100,)), (3, 1, -90, (100,)), (2, 1, 0, (200,)), (2, 3, -90, (200,)), (0, 3, 180, (300,)), (0, 0, 90, (300,))]
+            F = outline(h, sides); g = ground(-3, 7, -3, 7); bad = flicker(F); print(name, len(F), 'boards, faces that would flicker:', len(bad), bad[:4])
+            sheet(f'{OUT}/{name}.png', [draw([g] + F, (6.2, 2.6, 6.0), (1.5, .1, 1.5)), draw([g] + F, (-1.6, 1.9, -2.2), (1.4, .1, 1.3)), draw([g] + F, (4.0, .75, 4.0), (2.9, h / 200, 2.9)), draw([g] + F, (1.6, 1.0, 1.9), (3.0, .1, .9))])
+        F = [put(m('wet_rough'), (1.5, .15, .75), 0, (3, 1, 1.5)), put(m('wet_stiff'), (.75, .15, 2.25), 0, (1.5, 1, 1.5)), put(m('wet_smooth'), (2.25, .15, 2.25), 0, (1.5, 1, 1.5))] + outline(15, square(15, 0, (200, 100))); g = ground(-3, 7, -3, 7)
+        print('wet', flicker(F)[:3]); sheet(f'{OUT}/wet.png', [draw([g] + F, (5.4, 2.6, 5.2), (1.5, .1, 1.5)), draw([g] + F, (-1.2, 1.3, .6), (1.4, .1, 1.5))])
+        bars = [put(m('rebar_200'), (.25 + .5 * i, .06, 1.02), 0) for i in range(6)] + [put(m('rebar_100'), (.25 + .5 * i, .06, 2.4), 0) for i in range(6)] + [put(m('rebar_200'), (1.1, .08, .25 + .5 * i), 90) for i in range(6)] + [put(m('rebar_100'), (2.4, .08, .25 + .5 * i), 90) for i in range(6)]
+        F = bars + outline(15, square(15, 0, (300,))); sheet(f'{OUT}/rebar.png', [draw([g] + F, (5.0, 2.2, 4.6), (1.5, .1, 1.5)), draw([g] + F, (1.0, .7, 1.0), (2.0, .05, 2.0))])
+    if want('tools'):
+        g = ground(-3, 4, -3, 3); P = [m('float'), put(m('screed'), (-.9, 0, 0)), put(m('cement_bag'), (.8, 0, 0))]
+        g2 = (g[0] - (0, .1, 0), g[1]); use = [put(m('float'), -rot((1, 0, 0), 35) @ np.array((0, -.03, .82)), 0, (1, 1, 1), 35)]
+        sheet(f'{OUT}/tools.png', [draw([g2] + P, (1.8, 1.3, 2.2), (-.1, 0, .1)), draw([g2] + P, (-2.0, 1.0, -1.8), (-.1, 0, 0)), draw([g] + use, (1.9, 1.0, .6), (0, .45, -.7)), draw([m('cement_bag')], (.6, .5, .7), (0, 0, 0))])
+    two = lambda name, F, a, b, at, **k: sheet(f'{OUT}/{name}.png', [draw(F, a, at, **k), draw(F, b, at, **k)])
+    if want('piles'):
+        g = ground(-3, 9, -3, 3); F = [put(s(n), (x, 0, 0)) for n, x in (('conc_boards_15', 0), ('conc_boards_30', 1.1), ('conc_plywood_60', 2.3), ('conc_rebar', 3.2), ('conc_cement', 4.2), ('conc_float', 5.2), ('conc_screed', 5.9))]
+        two('piles', [g] + F, (6.2, 2.4, 4.6), (-.8, 2.2, -4.4), (2.8, .2, 0)); two('piles_near', [g] + F, (2.4, 1.0, 2.6), (5.2, 1.0, 1.8), (3.5, .15, .4))
+        two('cement', [g, s('conc_cement')], (1.3, 1.1, 1.5), (-1.4, .8, -1.2), (0, .3, 0))
+        for n in ('conc_boards_15', 'conc_boards_30', 'conc_plywood_60', 'conc_rebar'): print(n, 'flicker', len(flicker([s(n)])))
+    if want('trailer'):
+        lean = np.radians(25); drum = (0, np.sin(lean), -np.cos(lean)); g = ground(-4, 4, -5, 6); pose = lambda tip, spin: s('conc_mixer_trailer', turn={'cradle': rot((-1, 0, 0), tip), 'drum': rot(drum, spin)})
+        barrow = [put(load(x), (0, 0, z)) for x, z in ((os.environ['BARROW'], -.72),)] if 'BARROW' in os.environ else []
+        rest, tipped = pose(0, 0), pose(70, 40)
+        sheet(f'{OUT}/trailer.png', [draw([g, rest], (3.6, 2.2, 3.4), (0, .9, .8)), draw([g, rest], (-2.6, 2.2, -3.4), (0, .9, 0)), draw([g, tipped] + barrow, (3.0, 1.6, -2.6), (0, .8, -.6)), draw([g, tipped] + barrow, (6.0, 1.0, -.9), (0, .85, -.6), f=3.2)])
+        sheet(f'{OUT}/trailer_near.png', [draw([g, rest], (.7, 2.2, -2.6), (0, 1.35, -.5)), draw([g, pose(35, 90)], (-2.4, 1.9, -1.6), (0, 1.2, -.2))])
+        print('trailer flicker', flicker([rest])[:4])
+    for n, eyes, at in (('mixer_truck', ((8.5, 4.6, 8), (-7.5, 4.2, -12), (5.5, 2.6, -12.5), (13, 3, -2)), (0, 1.9, -2)), ('paver', ((8.5, 4.6, 8), (-7.5, 4.2, -12)), (0, 1.8, -2)), ('batch_plant', ((14, 8, 15), (-15, 7, -13)), (0, 3.6, 0))):
+        if want(n):
+            F = [ground(-9, 9, -12, 9), s('conc_' + n)]
+            if n == 'mixer_truck': F[1] = s('conc_mixer_truck', turn={'chute': rot((0, 1, 0), 0), 'drum': rot((0, .7, -6.1), 25)})
+            sheet(f'{OUT}/{n}.png', [draw(F, e, at) for e in eyes])
