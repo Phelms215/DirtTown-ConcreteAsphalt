@@ -184,7 +184,8 @@ static void Slabs() {
 }
 void Draw() {
     Slabs();
-    if (drawn != ground.changes && (ticks - drawn_at >= 6 || drawn_at > ticks || drawn == ~0u)) {
+    const bool older = !surface.empty() && ticks - drawn_at >= 600;      // it gets stiff though nothing changes
+    if (older || (drawn != ground.changes && (ticks - drawn_at >= 6 || drawn_at > ticks || drawn == ~0u))) {
         surface = ground.Surface();
         drawn = ground.changes; drawn_at = ticks;
     }

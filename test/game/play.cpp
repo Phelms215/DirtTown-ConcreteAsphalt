@@ -469,6 +469,11 @@ int main(int n, char**) {
     CHECK(mixer.tip < 1);
     key_e = true; Step(500); key_e = false; Step(20);
     CHECK(Near(host::ground.Volume(), .23, 1e-4));
+    game::drew.clear(); Step(1);                                   // it looks stiff when it is, though nobody touches it
+    CHECK(game::drew["wet_rough"] > 0 && !game::drew["wet_stiff"]);
+    Later(400); Step(600);
+    game::drew.clear(); Step(1);
+    CHECK(!game::drew["wet_rough"] && game::drew["wet_stiff"] > 0);
     machines.clear();
 
     // the paver, and a road of the plan
