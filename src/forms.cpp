@@ -186,10 +186,15 @@ void Held(int size, HandHeld* h) {
     Card(pieces::Title(size).c_str(), ghost.ok ? "Look where it is to stand" : why, ghost.ok ? "Stand it there" : nullptr, "Turn it");
     if (!h->work_pressed || open || !work::Ready()) return;
     if (!ghost.ok) { ml->Toast(why.c_str()); return; }
+    std::vector<mix::Board> now = all;
+    if (const int g = ghost.spot.gives; g >= 0 && (size_t)g < now.size()) {      // the one round the corner gets out of its way
+        for (size_t r = 0; r < game::Rocks(site); r++) if (mix::Board o; Stands(r, &o) && Same(o, now[(size_t)g])) { game::RemoveRock(site, r); break; }
+        now[(size_t)g].cut = ghost.spot.gives_cut;
+        pieces::PutBoard(now[(size_t)g], High(now[(size_t)g]));
+    }
     if (!pieces::PutBoard(ghost.spot.board, ghost.spot.high)) { ml->Toast("There is no room for it there"); return; }
     pieces::UseUp();
     ghost.at = 0;
-    std::vector<mix::Board> now = all;
     now.push_back(ghost.spot.board);
     Now(std::move(now));
     work::Changed();

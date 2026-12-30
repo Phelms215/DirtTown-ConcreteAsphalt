@@ -37,6 +37,7 @@ double HalfLength(int size, int cuts);                             // of a body 
 bool FromBody(int size, int cuts, double x, double y, double z, double yaw, double cell, Board* out);      // false: it stands askew
 
 // Where a board held at x, z would stand: its end meets the end of one near it, its top is level with that one
-struct Spot { Board board; double low = 0, high = 0; std::string why; };      // of the ground under it. why: "" when it can stand there
+struct Spot { Board board; double low = 0, high = 0; std::string why;     int gives = -1, gives_cut = 0;                                 // the one of `standing` round an inner corner that has to be put up again with this cut, first
+};      // of the ground under it. why: "" when it can stand there
 Spot Stand(Land& land, const std::vector<Board>& standing, int size, int side, double x, double z);
 }

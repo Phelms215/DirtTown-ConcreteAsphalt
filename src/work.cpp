@@ -15,7 +15,7 @@ static unsigned since = 0, last = 0;
 static int kind_held = -1;
 static int fits = -1, cut = -1, bars[2] = { -1, -1 };
 static struct { double slide = 0, pitch = .4, x = 0, z = 0; bool on = false; mix::Site::Work did = mix::Site::NOTHING; } trowel;
-static struct { double lower = 0, x = 0, z = 0; bool on = false; mix::Site::Work did = mix::Site::NOTHING; } screed;
+static struct { double lower = 0, out = 0, x = 0, z = 0; bool on = false; mix::Site::Work did = mix::Site::NOTHING; } screed;
 static struct { mix::Bar bar; bool ok = false; unsigned at = 0; } ghost;
 static int turn = 0;
 static bool turned = false;
@@ -48,7 +48,7 @@ HandGrip Grip(int kind) {
 }
 void Shift(int kind, Pose* p) {
     if (kind == pieces::FLOAT) for (int i = 0; i < 3; i++) p->at[i] += p->z[i] * trowel.slide;
-    if (kind == pieces::SCREED) p->at[1] -= screed.lower;
+    if (kind == pieces::SCREED) { p->at[1] -= screed.lower; for (int i : { 0, 2, 3 }) p->at[i] -= p->x[i == 3 ? 2 : i] * screed.out; }      // -x is ahead
 }
 
 // ---- the float
@@ -104,14 +104,15 @@ static void Trowel(HandHeld* h) {
 }
 
 // ---- the screed
+constexpr double REACH = .45;                                        // how far out one reaches with it, over the boards
 static void Straighten(HandHeld* h) {
-    const double x = h->at.at[0], z = h->at.at[2], ax = h->at.z[0], az = h->at.z[2], yaw = std::atan2(ax, az);
+    const double x = h->at.at[0] - h->at.x[0] * REACH, z = h->at.at[2] - h->at.x[2] * REACH, ax = h->at.z[0], az = h->at.z[2], yaw = std::atan2(ax, az);
     const mix::Form* f = nullptr;
     for (double on : { 0., .5, -.5, .9, -.9 }) if (!f) f = ground.FormAt(land.Cell(x + ax * on, z + az * on));
     const bool down = h->work_held && f && Ready();
     const double lower = down ? std::clamp(h->at.at[1] + pieces::figures.sole - f->brim, -.3, 1.4) : 0;
-    screed.lower += (lower - screed.lower) * .15;
-    for (int i : { 0, 1 }) h->grip->hand[i][1] = (float)(.15 - std::clamp(screed.lower, -.1, .5));
+    screed.lower += (lower - screed.lower) * .15; screed.out += ((down ? REACH : 0) - screed.out) * .15;
+    for (int i : { 0, 1 }) { h->grip->hand[i][0] = (float)-screed.out; h->grip->hand[i][1] = (float)(.15 - screed.lower); }
 
     if (!down) { screed.on = false; screed.did = mix::Site::NOTHING; }
     else if (!screed.on) { screed.on = true; screed.x = x; screed.z = z; }

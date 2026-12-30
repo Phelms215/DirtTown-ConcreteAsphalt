@@ -64,6 +64,21 @@ int main() {
         CHECK(!Stand(f, {}, SizeNamed("15x200"), 0, 0, 0).why.empty() && Stand(f, {}, SizeNamed("15x100"), 0, 0, 0).why.empty());
         CHECK(Stand(f, {}, SizeNamed("60x100"), 0, 0, 0).why.empty() && Stand(f, {}, SizeNamed("15x50"), 0, 0, 0).why.empty());
     }
+    {   // a board too short to give way at an inner corner: the one that stands there does, unless it is as short
+        Field f;
+        const int l = SizeNamed("30x100"), k = SizeNamed("30x50");
+        std::vector<Board> all = Put(f, {}, l, 0, 0, .5);
+        Spot s = Stand(f, all, k, 3, .25, 0);
+        CHECK(s.why.empty() && s.board.cut == 0 && s.gives == 0 && s.gives_cut == 1 && End(s.board, 0) == (At{ 0, 0 }));
+        all[0].cut = s.gives_cut;
+        CHECK(Depth(RectOf(BodyOf(all[0], .25)), RectOf(BodyOf(s.board, .25))) <= .004);
+        all = Put(f, {}, k, 0, 0, .25);
+        s = Stand(f, all, k, 3, .25, 0);
+        CHECK(!s.why.empty() && s.gives < 0);
+        all = Put(f, {}, k, 0, 0, .25);                            // the long one second gives way itself
+        s = Stand(f, all, l, 3, .5, 0);
+        CHECK(s.why.empty() && s.gives < 0 && s.board.cut != 0);
+    }
     {   // told from its body alone, also where one end is cut
         for (int size = 0; size < SIZE_COUNT; size++) for (int side = 0; side < 4; side++) for (int cut = 0; cut < 4; cut++) {
             Board b;
