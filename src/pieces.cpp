@@ -230,7 +230,7 @@ bool PutBoard(const mix::Board& b, double high) {
     // the plank and the slope of its braces. A small one is filled up between them, or the game makes no body of it: see LITRES
     const double box = 8 * o.half_x * o.half_y * o.half_z * mix::SOLID, slope = .5 + mix::Thick(b.size) / mix::Wide(b.size) / 2;
     const float in = (float)(4 * std::clamp(std::max(slope, mix::LITRES / 1000 / box), 0., 1.) - 3), cross[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { in, 1 } };
-    const float kg = 25 + 60 * (float)(o.half_y * 2 * o.half_z);
+    constexpr float kg = 350;                                      // its stakes hold it: who walks into it, or bumps it with a board in the arms, does not move it. A truck does
     for (double up = .005; up < .07; up += .02) {
         const double at[3] = { o.x, high + o.half_y + up, o.z };
         if (game::AddBar(site, HalfOf(b.size, cuts), cross, kg, at, (float)o.yaw)) return true;

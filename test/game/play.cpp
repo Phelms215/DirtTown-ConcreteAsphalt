@@ -307,6 +307,20 @@ int main(int n, char**) {
     rocks.back().p = hit;
     Step(20);
     CHECK(closed());
+    rocks.back().p.at[0] += .4; rocks.back().p.at[2] += .4;        // and it lies there: after a moment it is a loose board like any other
+    rocks.back().p.y[1] = 0; rocks.back().p.y[0] = 1;
+    Step(60);
+    int fs, fc;
+    CHECK(rocks.size() == 4 && pieces::Variant(3, &fs, &fc));
+    Step(200);
+    CHECK(rocks.size() == 4 && !pieces::Variant(3, &fs, &fc) && pieces::KindOf(3) == m2 && forms::All().size() == 3);
+    game::RemoveRock(SITE, 3);
+    const size_t gap = hit.at[2] < .5 ? 0 : hit.at[2] > 1.5 ? 1 : hit.at[0] < .5 ? 2 : 3;
+    Stand(from[gap].x, from[gap].z, from[gap].yaw);
+    CHECK(pieces::TakeUp(m2));
+    Step(20);
+    PressE();
+    CHECK(closed());
 
     // a bar
     Stand(1, -1.6, 0);

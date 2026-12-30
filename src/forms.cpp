@@ -68,6 +68,24 @@ static void Back(size_t rock, const mix::Board& b) {
     const double at[3] = { x, b.top - mix::Height(b), z };
     pieces::Put(b.size, at, b.side * mix::PI / 2);
 }
+// One that a machine knocked over and that has come to rest is an ordinary board again: light, flat, and it can be picked up
+static bool Fallen(size_t rock) {
+    static struct { double at[3]; unsigned since, seen; } lies[16];
+    int size, cuts;
+    Pose p;
+    if (!pieces::Variant(rock, &size, &cuts) || !game::RockAt(site, rock, &p)) return false;
+    auto* e = std::find_if(std::begin(lies), std::end(lies), [&](const auto& l) { return l.seen && ticks - l.seen < 60 && std::hypot(l.at[0] - p.at[0], l.at[1] - p.at[1], l.at[2] - p.at[2]) < .02; });
+    if (e == std::end(lies)) {
+        e = std::min_element(std::begin(lies), std::end(lies), [](const auto& a, const auto& b) { return a.seen < b.seen; });
+        *e = { { p.at[0], p.at[1], p.at[2] }, ticks, ticks };
+    }
+    e->seen = ticks;
+    if (ticks - e->since < 120 || !game::RemoveRock(site, rock)) return false;
+    *e = {};
+    const double h = mix::High(land, land.Cell(p.at[0], p.at[2])), at[3] = { p.at[0], std::isfinite(h) ? std::max(h, p.at[1] - .15) : p.at[1] - .15, p.at[2] };
+    pieces::Put(size, at, std::atan2(p.z[0], p.z[2]));
+    return true;
+}
 static void Scan() {
     std::vector<mix::Board> now;
     std::vector<size_t> stand;
@@ -98,6 +116,7 @@ static void Scan() {
         }
     }
     if (back >= 0) Back((size_t)back, goes);
+    else for (size_t i = 0; i < game::Rocks(site); i++) if ((int)i != in_arms && std::find(stand.begin(), stand.end(), i) == stand.end() && Fallen(i)) break;
     if (!same || now.size() != all.size()) Now(std::move(now));
 }
 // Lifted with the game's own key: it is a flat board then, or it goes back when wet concrete leans on it
