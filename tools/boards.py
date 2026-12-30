@@ -112,6 +112,25 @@ def bag(p, at=(0, 0, 0), turned=False):
     for s in (1, -1):                                                           # the sewn ends
         q = put(0, 0, s * .2425); h = V(.155, .006, .0075); p.box(q, (h[2], h[1], h[0]) if turned else h, PAPER2)
 
+# ---- a piece of what runs down the chute of the truck: 1 m along z, lying in the chute's round. Many of them in a row, drawn shorter, are the stream
+def flow(p, seed):
+    rng = np.random.default_rng(seed); A, K = np.linspace(-.95, .95, 8), np.linspace(-.5, .5, 6); under, over = [], []
+    for k, z in enumerate(K):
+        s = .90 if k in (0, len(K) - 1) else rng.uniform(.95, 1.03)
+        lo = [np.array((.232 * math.sin(a) * s, .10 - .232 * math.cos(a), z)) for a in A]
+        hi = [q.copy() for q in lo]
+        for i in range(1, len(A) - 1): hi[i][1] = -.040 + rng.uniform(-.012, .040) * s
+        under.append(lo); over.append(hi)
+    tone = lambda: tuple(int(np.clip(c + rng.integers(-9, 10), 0, 255)) for c in ROUGH)
+    for k in range(len(K) - 1):
+        for i in range(len(A) - 1):
+            for g, up in ((over, True), (under, False)):
+                q = [g[k][i], g[k + 1][i], g[k + 1][i + 1], g[k][i + 1]]; q = q if up else q[::-1]; c = tone()
+                p.tris += [(q[0], q[1], q[2], c), (q[0], q[2], q[3], tone())]
+    for k, front in ((len(K) - 1, True), (0, False)):
+        ring = under[k] + over[k][-2:0:-1]; ring = ring if front else ring[::-1]; c = tone()
+        for a, b in zip(ring[1:], ring[2:]): p.tris.append((ring[0], a, b, c))
+
 # ---- wet concrete, 1 x 1 m with its top at 0. It has sides, 6 cm down, for where the next piece lies lower
 def wet(p, n, low, col, spots, seed):
     rng = np.random.default_rng(seed); g = np.linspace(-.5, .5, n + 1)

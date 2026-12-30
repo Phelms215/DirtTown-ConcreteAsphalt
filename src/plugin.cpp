@@ -95,6 +95,7 @@ static void Draw(uintptr_t s) {
     if (!api::on || !site || s != site || ticks < SETTLED) return;
     forms::Draw(game::Carried(site));
     wet::Draw();
+    trucks::Draw();
     work::Draw();
 }
 

@@ -109,6 +109,7 @@ static void ReadFigures() {
         return;
     }
     Three(d.One("mixer"), "lip", figures.truck_lip);
+    Three(d.One("mixer"), "post", figures.truck_post);
     Three(d.One("trailer"), "lip", figures.trailer_lip);
     Three(d.One("trailer"), "mouth", figures.trailer_mouth);
     Three(d.One("float"), "blade", figures.blade);

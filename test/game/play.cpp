@@ -1,3 +1,4 @@
+#include <thread>
 // Plays the whole mod without the game: a flat map, loose pieces that stay where they are put, trucks whose levers the test pulls, and a
 // stand-in for Hand Tools. It tries what joins the parts: keys, hands, cards, levers, saving. What things look like only the game can tell
 #include "../field.h"
@@ -111,6 +112,8 @@ bool Body(uintptr_t m, const char*, Part* o) {
 void Place(const Part& p, const double m[3], double out[3]) { for (int i = 0; i < 3; i++) out[i] = p.at[i] + p.left[i] * m[0] + p.up[i] * m[1] + p.forward[i] * m[2]; }
 bool Lever(uintptr_t m, const char* n, double* out) { *out = ((Mach*)m)->levers[n]; return true; }
 bool Occupied(uintptr_t) { return true; }
+static uintptr_t sits = 0;
+uintptr_t Driven(uintptr_t) { return sits; }
 double Speed(uintptr_t m) { return ((Mach*)m)->speed; }
 bool Ram(uintptr_t m, const char* n, float ask, float) { Mach& a = *(Mach*)m; a.rams[n] = ask; if (!strcmp(n, "drum_tip_ram")) a.tip = std::clamp(a.tip + ask * 25 / 60., 0., 75.); return true; }
 }
@@ -306,14 +309,28 @@ int main(int n, char**) {
     Press(truck, "fill");
     Step(60 * 21);
     CHECK(Said("Full: 7 m3") && Near(money, 2000 - 7 * 160, .5) && truck.rams["drum_ram"] != 0);
+    machine::sits = (uintptr_t)&truck;
+    Step(2);
+    CHECK(Said("7.0 m3 of concrete in the drum") && state_.find("0.05 of 0.6") != std::string::npos);     // it stands over the form
+    const auto lumps = [] { drawn = 0; trucks::Draw(); return drawn; };
+    CHECK(lumps() == 0);
     Press(truck, "pour");
-    Step(60 * 16);
+    Step(30);
+    CHECK(lumps() > 2 && lumps() < 6 && Near(host::ground.Volume(), .05, 1e-6));       // on its way down the chute
+    Step(120);
+    CHECK(lumps() > 10 && lumps() < 25 && host::ground.Volume() > .06 && state_.find("of 0.6") != std::string::npos && state_.find("in the drum") != std::string::npos);
+    Step(60 * 14);
     CHECK(Said("The form is full"));
+    Step(180);
+    CHECK(lumps() == 0);                                           // the last of it has run out
+    machine::sits = 0;
+    Step(2);
+    drawn = 1;
     const double in = host::ground.Volume();
     CHECK(in >= .6 - 1e-6 && in < .62);
     CHECK(Near(trucks::Keep()[0].load.m3 + in, 7.05, 1e-6) && drawn > 0);
     Press(truck, "pour");                                      // again: a mound
-    Step(40);
+    Step(150);
     CHECK(host::ground.Volume() > in);
     Press(truck, "pour"); Step(10);
     truck.speed = 5; Press(truck, "pour"); Step(12);
@@ -430,6 +447,10 @@ int main(int n, char**) {
     Press(poor, "fill");
     Step(300);
     CHECK(Said("no money") && money >= 0 && money < 5);
-    fs::remove_all(root);
+    for (int i = 0; i < 100 && fs::exists(root); i++) {            // the last save may still be on its way to the disk
+        std::error_code e;
+        fs::remove_all(root, e);
+        if (e) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
     return Done();
 }

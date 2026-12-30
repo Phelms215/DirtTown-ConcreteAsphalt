@@ -6,7 +6,7 @@
 namespace pieces {
 enum { REBAR_200 = mix::SIZE_COUNT, REBAR_100, BAG, FLOAT, SCREED, KINDS };      // before them: the boards, by their size
 struct Figures {                                                   // where things are on the models, from tools/models.py
-    double truck_lip[3], screed, trailer_lip[3], trailer_mouth[3], trailer_empty = 70, blade[3], pitch = 35, sole = -.045, grip[3];
+    double truck_lip[3], truck_post[3], screed, trailer_lip[3], trailer_mouth[3], trailer_empty = 70, blade[3], pitch = 35, sole = -.045, grip[3];
 };
 extern Figures figures;
 

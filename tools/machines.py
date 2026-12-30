@@ -5,7 +5,7 @@ from meshkit import Part, write_mesh
 from kit import *
 import heavy
 V = lambda *a: np.array(a, float)
-LIP, SCREED = V(0, 1.02, -8.45), -7.35                              # the end of the truck's chute; where the paver lays
+LIP, POST, SCREED = V(0, 1.02, -8.45), V(0, 1.95, -6.15), -7.35                              # the end of the truck's chute; where the paver lays
 
 def finish(out, item, title, parts, M, voices=VOICES):
     speck = lambda name, at, parent: (parts.append(Part(name, at, parent)), parts[-1].box(at, (.00001,) * 3, BLACK))
@@ -34,7 +34,7 @@ def running_():
 def lift(v): return ', rot_deg = [%.5g, 0, 0]' % math.degrees(math.atan2(-v[1], v[2]) if v[2] > 0 else math.atan2(v[1], -v[2]))    # a box lengthwise along v
 
 def mixer(out):
-    A, B = V(0, 2.72, .75), V(0, 3.42, -5.35); POST, TIP = V(0, 1.95, -6.15), LIP
+    A, B = V(0, 2.72, .75), V(0, 3.42, -5.35); TIP = LIP
     parts = []
     def part(*a, **k): p = Part(*a, **k); parts.append(p); return p
     b = part('body'); heavy.chassis(b, part)

@@ -4,6 +4,7 @@
 #include "wet.h"
 #include "work.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -17,6 +18,25 @@ constexpr unsigned BATCH = 15, CLAIM = 1200;                       // ticks: con
 enum Sort { MIXER, TRAILER, PAVER, SORTS };
 static const struct { const char* item; double holds; } KNOWN[SORTS] = { { "conc_mixer_truck", mix::TRUCK }, { "conc_mixer_trailer", mix::TOWED }, { "conc_paver", mix::HOPPER } };
 
+// What one sees run out of a truck: pieces of a stream, each let go a moment after the one before it. It has none for when nothing ran
+constexpr double RUNS = 1.6, PIECE = .22, DOWN = 1.8;              // m/s down the chute, m along it, and s until the first of it is in the form
+constexpr double BEYOND = .2;                                      // m from the end of the chute to where it lands
+struct Stream {
+    static constexpr long long MANY = 64;
+    bool there[MANY] = {};
+    long long last = -1;
+    double clock = 0, began = 0;
+    bool runs = false;
+    double from[3] = {}, edge[3] = {}, on[3] = {};                 // the top of the chute, its end, and where it lands
+    void Step(bool now) {
+        clock += 1 / 60.;
+        if (now && !runs) began = clock;
+        runs = now;
+        for (const long long k = (long long)(clock * RUNS / PIECE); last < k;) there[++last % MANY] = false;
+        if (now) there[last % MANY] = true;
+    }
+    bool Seen() const { return std::any_of(there, there + MANY, [](bool b) { return b; }); }
+};
 struct Truck {
     uintptr_t m = 0;
     Sort sort = MIXER;
@@ -28,6 +48,8 @@ struct Truck {
     bool pressed = false, heap = false;                            // the lever was pulled a moment ago. heap: on a form that was full already
     double coming = 0, old = 0, was = 0;                           // m3 on its way down, how old it is by the ground's clock and by the drum's
     double owed = 0, swing = 0, lip[3] = {}, mouth[3] = {}, tipped = 0, noted = -1, noted_age = 0;
+    Stream stream;
+    bool sat = false;                                              // the player sits in it
     unsigned quiet = 0, tip = 0, seen = 0;                         // ticks: nothing more is said before, it is tipped until, and when we first saw it
 };
 static std::vector<Truck> all;
@@ -36,7 +58,11 @@ static unsigned changes = 0;
 
 unsigned Changes() { return changes; }
 bool Any() { return std::any_of(all.begin(), all.end(), [](const Truck& t) { return t.load.m3 + t.load.gravel + t.load.cement > 0; }); }
-void Open(const std::vector<mix::Rig>& s) { all.clear(); saved = s; changes = 0; }
+static int flow_models[2] = { -1, -1 };
+void Open(const std::vector<mix::Rig>& s) {
+    all.clear(); saved = s; changes = 0;
+    for (int i = 0; i < 2; i++) flow_models[i] = Model(Says("flow_%d.mesh", i).c_str());
+}
 std::vector<mix::Rig> Keep() {
     std::vector<mix::Rig> v;
     for (const Truck& t : all) {
@@ -172,25 +198,56 @@ static const char* Land(Truck& t) {
     if (p.took <= 0) return "Nothing here takes the concrete";
     return nullptr;
 }
+static void Lands(Truck& t) {                                      // the ground or the concrete under it
+    const mix::At a = land.Cell(t.lip[0], t.lip[2]);
+    const mix::Wet* w = ground.WetAt(a);
+    const double y = w ? w->ground + w->m : mix::High(land, a);
+    t.stream.on[0] = t.lip[0]; t.stream.on[1] = std::isfinite(y) ? y : t.stream.edge[1] - 1; t.stream.on[2] = t.lip[2];
+}
+static std::string InForm(const Truck& t) {
+    const mix::Form* f = ground.FormAt(land.Cell(t.lip[0], t.lip[2]));
+    if (!f) return "";
+    const double in = ground.Holds(*f);
+    return Says("%.2f of %.2f m3 are in the form", in, in + ground.Room(*f));
+}
+static void Tells(Truck& t) {                                      // the driver sees neither into the drum nor, often, into the form
+    const bool sat = machine::Driven(site) == t.m, any = t.load.m3 + t.coming > 0;
+    if (sat && !t.sat) Say(t, any ? Says("%.1f m3 of concrete in the drum", t.load.m3 + t.coming) : "The drum is empty. Fill up at a batch plant");
+    t.sat = sat;
+    if (!sat) return;
+    const std::string drum = Says("%.1f m3 in the drum", t.load.m3 + t.coming), form = InForm(t);
+    if (t.fill) Card("Filling up", drum, nullptr);
+    else if (t.pour) Card("Pouring", form.empty() ? "There is no form under the chute. " + drum : form + ", " + drum, nullptr);
+    else if (any && !form.empty() && Speed(t) < .3) Card("The chute is over a form", form, nullptr);
+}
 static void Mixer(Truck& t) {
     double swing = 0;
     if (machine::Occupied(t.m)) machine::Lever(t.m, "chute", &swing);
     t.swing += std::clamp(swing - t.swing, -1 / 24., 1 / 24.);
     machine::Ram(t.m, "chute_ram", (float)t.swing);
     machine::Part chute;
-    if (machine::Body(t.m, "chute", &chute)) machine::Place(chute, pieces::figures.truck_lip, t.lip);
+    if (machine::Body(t.m, "chute", &chute)) {
+        const double* lip = pieces::figures.truck_lip;
+        const double lands[3] = { lip[0], lip[1], lip[2] - BEYOND };
+        machine::Place(chute, pieces::figures.truck_post, t.stream.from);
+        machine::Place(chute, lip, t.stream.edge);
+        machine::Place(chute, lands, t.lip);
+    }
 
     Levers(t, "pour");
     Fill(t);
     if (t.load.m3 > 0 || t.fill) machine::Ram(t.m, "drum_ram", t.pour ? -1.f : 1.f, t.pour || t.fill ? 1.f : .4f);
     const bool flows = t.pour && HasSome(t);
+    Lands(t);
+    t.stream.Step(flows && Speed(t) <= TOO_FAST);
+    Tells(t);
     if (flows && land.concrete < 0) { Stop(t, "This map has no concrete in its ground"); return; }
     if (flows && Speed(t) > TOO_FAST) Stop(t, "Too fast to pour");
     else if (flows) {
         Out(t, POURS / 60 * (t.load.age > lasts * mix::STIFFENS ? .5 : 1));
         t.worked = true;
     }
-    if (t.coming <= 0 || (flows && ticks % BATCH)) return;
+    if (t.coming <= 0 || (flows && (ticks % BATCH || t.stream.clock - t.stream.began < DOWN))) return;      // it is still on the chute
     if (t.pressed) {                                               // full already, and they pour all the same: they want more on it
         const mix::Form* f = ground.FormAt(land.Cell(t.lip[0], t.lip[2]));
         t.heap = f && ground.Room(*f) < 1e-3;
@@ -248,8 +305,12 @@ static void Trailer(Truck& t) {
     if (tip && full) {
         if (ticks >= t.quiet && t.load.m3 > 0) { Say(t, "The wheelbarrow is full"); t.quiet = ticks + 240; }
     } else if (const double runs = std::min(mix::Runs(t.load, t.tipped), TIPS / 60); tip && runs > 1e-9) Out(t, runs);
-    if (t.coming <= 0 || (tip && t.load.m3 > 0 && ticks % 10)) return;
+    memcpy(t.stream.from, t.lip, sizeof t.lip); memcpy(t.stream.edge, t.lip, sizeof t.lip);
+    t.stream.Step(tip && !(barrow && full) && t.coming > 0);
     if (!barrow) wet::Over(&t.lip[0], &t.lip[2], .6);              // over the board, into the form beside it
+    Lands(t);
+    if (barrow) t.stream.on[1] += .45;
+    if (t.coming <= 0 || (tip && t.load.m3 > 0 && ticks % 10)) return;
     Land(t);
 }
 double Gravel(double x, double z, double m3) {
@@ -294,6 +355,54 @@ bool Empty(bool can_press) {
 }
 bool Under(double x, double z) {
     return std::any_of(all.begin(), all.end(), [&](const Truck& t) { return t.sort != PAVER && (t.lip[0] != 0 || t.lip[2] != 0) && std::hypot(t.lip[0] - x, t.lip[2] - z) < 1.6; });
+}
+
+// ---- what one sees of it
+using Vec = std::array<double, 3>;
+static Vec Cross(const Vec& a, const Vec& b) { return { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] }; }
+static double Long(const Vec& a) { return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); }
+static void Lump(long long k, const Vec& at, const Vec& way, const Vec& left, double lng, double wide) {      // way and left are 1 long
+    const Vec up = Cross(way, left);
+    const double high = wide * (.88 + .06 * (double)(k * 7 % 5));
+    Pose p{};
+    for (int i = 0; i < 3; i++) { p.x[i] = (float)(left[i] * wide); p.y[i] = (float)(up[i] * high); p.z[i] = (float)(way[i] * lng); p.at[i] = at[i]; }
+    p.at[3] = p.at[2];
+    game::Draw(site, flow_models[k & 1], p);
+}
+static void Runs(const Truck& t) {
+    const Stream& s = t.stream;
+    Vec way, across, left;
+    for (int i = 0; i < 3; i++) { way[i] = s.edge[i] - s.from[i]; across[i] = s.on[i] - s.edge[i]; }
+    const double chute = Long(way);                                // the towed mixer has none
+    Vec flat = chute > .1 ? way : across;
+    flat[1] = 0;
+    if (Long(flat) < 1e-3) flat = { 0, 0, 1 };
+    left = Cross({ 0, 1, 0 }, flat);
+    const double l = Long(left);
+    for (double& v : left) v /= l;
+    if (chute > .1) for (double& v : way) v /= chute; else way = { 0, 0, 0 };
+    const double wide = chute > .1 ? 1 : .62, vy = way[1] * RUNS, drop = std::max(.05, s.edge[1] - s.on[1] + .06);
+    const double falls = (vy + std::sqrt(vy * vy + 2 * 9.81 * drop)) / 9.81;
+    for (long long k = std::max(0ll, s.last - Stream::MANY + 1); k <= s.last; k++) {
+        if (!s.there[k % Stream::MANY]) continue;
+        const double d = s.clock * RUNS - (double)k * PIECE;
+        Vec at;
+        if (d < chute) {
+            for (int i = 0; i < 3; i++) at[i] = s.from[i] + way[i] * d;
+            Lump(k, at, way, left, PIECE * 1.25, wide);
+            continue;
+        }
+        const double u = (d - chute) / RUNS;
+        if (u > falls) continue;
+        Vec v = { across[0] / falls, vy - 9.81 * u, across[2] / falls };
+        at = { s.edge[0] + v[0] * u, s.edge[1] + vy * u - 9.81 / 2 * u * u, s.edge[2] + v[2] * u };
+        const double fast = std::max(Long(v), .3);
+        for (double& c : v) c /= fast;
+        Lump(k, at, v, left, PIECE * 1.25 * std::max(1., fast / RUNS), wide / std::sqrt(std::max(1., fast / RUNS)));
+    }
+}
+void Draw() {
+    for (const Truck& t : all) if (t.sort != PAVER && Alive(t.m) && t.stream.Seen() && std::hypot(t.at[0] - me[0], t.at[2] - me[2]) < 120) Runs(t);
 }
 
 void Tick() {

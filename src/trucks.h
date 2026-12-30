@@ -6,6 +6,7 @@
 namespace trucks {
 void Open(const std::vector<mix::Rig>& saved);
 void Tick();
+void Draw();                                                       // what runs out of them
 std::vector<mix::Rig> Keep();
 unsigned Changes();                                                // goes up when something in one of them is another
 bool Any();                                                        // is anything in any of them
