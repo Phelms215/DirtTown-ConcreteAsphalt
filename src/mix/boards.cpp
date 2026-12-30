@@ -138,7 +138,7 @@ Spot Stand(Land& land, const std::vector<Board>& standing, int size, int side, d
             const Body body = BodyOf(o, land.cell);
             return body.half_z >= SHORTEST && Litres(body) >= LITRES && std::none_of(near_by.begin(), near_by.end(), [&](const Board& k) { return !SameEdges(k, o) && Depth(RectOf(body), RectOf(BodyOf(k, land.cell))) > .004; });
         };
-        s.why = "The braces of another board are in the way. Use a longer board at this corner";
+        s.why = Cells(b) * land.cell < .9 ? "The braces of another board are in the way. Use a longer board at this corner" : "The braces of another board are in the way";
         for (size_t i = 0; i < standing.size() && !s.why.empty(); i++) for (int mine : { 0, 1 }) for (int e : { 0, 1 }) {
             Board o = standing[i];
             if (s.why.empty() || End(o, e) != End(b, mine) || AlongX(o) == AlongX(b) || o.cut & (1 << e)) continue;
