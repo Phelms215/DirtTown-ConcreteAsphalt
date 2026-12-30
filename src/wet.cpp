@@ -174,7 +174,7 @@ static void Slabs() {
         q.x[0] = (float)w; q.z[2] = (float)l;
         game::Draw(site, hard[b.look], q);
         if (b.top - b.low < .05) continue;
-        q.at[1] = b.top - .02; q.y[1] = (float)(b.top - b.low + .03);
+        q.at[1] = b.top - .02; q.y[1] = (float)(b.top - b.low + .15);      // into the ground, which is not as level as its cells
         game::Draw(site, side, q);
     }
 }
