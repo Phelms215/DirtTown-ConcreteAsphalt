@@ -433,6 +433,7 @@ void Site::Relax() {
 
 // ---- what counts
 void Site::Count(const std::vector<At>& body) {
+    slab_changes++;
     const double brim = wet[KeyOf(body[0])].brim;
     std::unordered_set<Key, Hash> ours, barred;
     for (At a : body) ours.insert(KeyOf(a));
@@ -568,7 +569,7 @@ Site::Kept Site::Keep() const {
 }
 void Site::Take(const Kept& k) {
     wet.clear(); hard.clear(); loose.clear(); owner.clear(); fresh.clear();
-    bars = k.bars; slabs = k.slabs;
+    bars = k.bars; slabs = k.slabs; slab_changes++;
     for (size_t i = 0; i < slabs.size(); i++) {
         next_id = std::max(next_id, slabs[i].id + 1);
         for (const SlabCell& c : slabs[i].cells) owner[KeyOf(c.at)] = i;

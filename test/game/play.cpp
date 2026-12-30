@@ -1,0 +1,422 @@
+// Plays the whole mod without the game: a flat map, loose pieces that stay where they are put, trucks whose levers the test pulls, and a
+// stand-in for Hand Tools. It tries what joins the parts: keys, hands, cards, levers, saving. What things look like only the game can tell
+#include "../field.h"
+#include "../../src/forms.h"
+#include "../../src/pieces.h"
+#include "../../src/trucks.h"
+#include "../../src/work.h"
+#include "../../third_party/economy/economy.h"
+#include <algorithm>
+#include <cstdarg>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <windows.h>
+namespace fs = std::filesystem;
+extern "C++" BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID);
+
+// ---- the stand-in
+static const uintptr_t SITE = 77;
+struct Rock { game::Half h; Pose p; bool ours; };
+struct Mach { std::string name; double x, z, yaw; std::map<std::string, double> levers, rams; bool gone = false; double speed = 0, tip = 0; };
+static Field* field;
+static std::vector<Rock> rocks;
+static std::vector<Mach*> machines;
+static int arms = -1;
+static double px = 0, pz = 0, facing = 0; static float down = -.7f;
+static bool key_e = false, key_r = false, seated = false;
+static std::string card, state_, work_, turn_, toast, save_file;
+static std::vector<std::string> toasts;
+static void (*tick)(uintptr_t); static void (*draw)(uintptr_t);
+static int drawn = 0;
+static bool thin_ones = false;                                     // whether the game makes thin pieces
+
+static Pose PoseAt(double x, double y, double z, double yaw) { return host::Upright(x, y, z, yaw); }
+static void Carry() {                                              // what is in the arms goes along, turned as its grip says
+    if (arms < 0) return;
+    const float* q = game::HeldBy(SITE).turn;
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    const float m[3][3] = { { 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w) }, { 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w) }, { 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y) } };
+    const double s = std::sin(facing), c = std::cos(facing);
+    Pose p{};
+    float* axis[3] = { p.x, p.y, p.z };
+    for (int k = 0; k < 3; k++) { axis[k][0] = (float)(m[k][0] * c + m[k][2] * s); axis[k][1] = m[k][1]; axis[k][2] = (float)(-m[k][0] * s + m[k][2] * c); }
+    p.at[0] = px + s * .8; p.at[1] = 100.75; p.at[2] = p.at[3] = pz + c * .8;
+    rocks[(size_t)arms].p = p;
+}
+namespace game {
+bool Init(const MLApi*, const char*, void (*d)(uintptr_t)) { draw = d; return true; }
+bool SiteFiles(uintptr_t, std::string* f, std::string* s, std::string* t) { *f = "maps/valley.toml"; *s = save_file; *t = "Valley"; return true; }
+bool Look(uintptr_t, float* h, float* yaw, float* pitch) { *h = 0; *yaw = (float)(-facing - PI); *pitch = down; return !seated; }
+int LoadModel(uintptr_t, const char* path) { return fs::exists(path) ? 5 : -1; }
+void Draw(uintptr_t, int model, const Pose& p) { CHECK(model >= 0 && std::isfinite(p.at[0] + p.at[1] + p.at[2] + p.x[0] + p.y[1] + p.z[2])); drawn++; }
+void Wear(uintptr_t, size_t rock, int) { CHECK(rock < rocks.size()); }
+float CellSize(uintptr_t) { return .25f; }
+float Ground(uintptr_t, double x, double z) { return (float)High(*field, field->Cell(x, z)); }
+bool Cell(uintptr_t, double x, double z, Layer out[4], float* base) { return field->Get(x, z, (mix::Layer*)out, base); }
+bool SetCell(uintptr_t, double x, double z, const Layer in[4]) { return field->Set(x, z, (const mix::Layer*)in); }
+int Material(uintptr_t, const char* n) { return !strcmp(n, "concrete") ? 7 : !strcmp(n, "asphalt") ? 8 : -1; }
+static bool Made(const Half& h, const double at[3], float yaw) {
+    if (!thin_ones && std::min({ h.x, h.y, h.z }) < .05f) return false;
+    rocks.push_back({ h, PoseAt(at[0], at[1], at[2], yaw), true });
+    return true;
+}
+bool AddPiece(uintptr_t, const Half& h, float kg, const double at[3], float yaw) { CHECK(kg > 0); return Made(h, at, yaw); }
+bool AddBar(uintptr_t, const Half& h, const float cross[4][2], float kg, const double at[3], float yaw) { CHECK(kg > 0 && cross[3][0] > -1 && cross[3][0] < 0); return Made(h, at, yaw); }
+bool IsPiece(uintptr_t, size_t i, const Half& h) { const Half& o = rocks[i].h; return rocks[i].ours && std::fabs(o.x - h.x) < 5e-4f && std::fabs(o.y - h.y) < 5e-4f && std::fabs(o.z - h.z) < 5e-4f; }
+void CallPiece(const Half&, const char* w) { CHECK(strlen(w) == 4); }
+size_t Rocks(uintptr_t) { return rocks.size(); }
+bool RockAt(uintptr_t, size_t i, Pose* out) { if (i >= rocks.size()) return false; *out = rocks[i].p; return true; }
+bool RockHalf(uintptr_t, size_t i, Half* out) { if (i >= rocks.size()) return false; *out = rocks[i].h; return true; }
+bool RemoveRock(uintptr_t, size_t i) {
+    if (i >= rocks.size()) return false;
+    if (arms == (int)i) arms = -1; else if (arms == (int)rocks.size() - 1) arms = (int)i;
+    rocks[i] = rocks.back(); rocks.pop_back();
+    return true;
+}
+int Carried(uintptr_t) { return arms; }
+Grip& HeldBy(uintptr_t) { static Grip g{ { 0, 0, 0, 1 }, {}, {} }; return g; }
+size_t Machines(uintptr_t) { return ::machines.size(); }
+uintptr_t Machine(uintptr_t, size_t i) { return i < ::machines.size() ? (uintptr_t)::machines[i] : 0; }
+bool Where(uintptr_t m, double o[3]) { if (!m) return false; const Mach& a = *(Mach*)m; o[0] = a.x; o[1] = 100; o[2] = a.z; return true; }
+bool Yaw(uintptr_t, size_t i, float* y) { *y = (float)::machines[i]->yaw; return true; }
+bool Footprint(uintptr_t, size_t i, float e[4]) { const bool big = ::machines[i]->name.find("truck") != std::string::npos; e[0] = -1; e[1] = 1; e[2] = big ? -6.f : -1.f; e[3] = big ? 5.f : 3.f; return true; }
+bool SendBack(uintptr_t, size_t i) { ::machines.erase(::machines.begin() + (long)i); return true; }
+}
+namespace machine {
+bool Init(const MLApi*, const char*) { return true; }
+size_t Count(uintptr_t) { return ::machines.size(); }
+uintptr_t Get(uintptr_t, size_t i) { return game::Machine(SITE, i); }
+bool Is(uintptr_t m, const char* item) { return m && ((Mach*)m)->name == item; }
+uintptr_t Find(uintptr_t, const char* item, int nth) { for (Mach* m : ::machines) if (m->name == item && nth-- == 0) return (uintptr_t)m; return 0; }
+bool Joint(uintptr_t m, const char*, double* out) { *out = ((Mach*)m)->tip; return true; }
+bool Body(uintptr_t m, const char*, Part* o) {
+    const Mach& a = *(Mach*)m; const float s = (float)std::sin(a.yaw), c = (float)std::cos(a.yaw);
+    *o = { { a.x, 100, a.z }, { c, 0, -s }, { 0, 1, 0 }, { s, 0, c } };
+    return true;
+}
+void Place(const Part& p, const double m[3], double out[3]) { for (int i = 0; i < 3; i++) out[i] = p.at[i] + p.left[i] * m[0] + p.up[i] * m[1] + p.forward[i] * m[2]; }
+bool Lever(uintptr_t m, const char* n, double* out) { *out = ((Mach*)m)->levers[n]; return true; }
+bool Occupied(uintptr_t) { return false; }
+double Speed(uintptr_t m) { return ((Mach*)m)->speed; }
+bool Ram(uintptr_t m, const char* n, float ask, float) { Mach& a = *(Mach*)m; a.rams[n] = ask; if (!strcmp(n, "drum_tip_ram")) a.tip = std::clamp(a.tip + ask * 25 / 60., 0., 75.); return true; }
+bool Release(uintptr_t m, const char* n) { ((Mach*)m)->levers[n] = 0; return true; }
+}
+
+// ---- Hand Tools
+struct Tool { std::string id; HandTool t; };
+static std::vector<Tool> tools;
+static double (*take)(uintptr_t, const char*, double, double, double);
+static HandBarrow barrow; static bool has_barrow = false;
+static int AddTool(const HandTool* t) {
+    CHECK(t->half.x >= .02f && t->half.y >= .02f && t->half.z >= .02f && t->kg > 0 && t->draw && t->held && strlen(t->word) == 4);
+    for (const Tool& o : tools) CHECK(std::fabs(o.t.half.x - t->half.x) >= .0015f || std::fabs(o.t.half.y - t->half.y) >= .0015f || std::fabs(o.t.half.z - t->half.z) >= .0015f);
+    const float* q = t->grip.turn;
+    CHECK(std::fabs(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] - 1) < .01f);
+    tools.push_back({ t->id, *t });
+    return 1;
+}
+static int TakeUp(uintptr_t, const char* id) {
+    for (const Tool& o : tools) if (o.id == id && arms < 0) {
+        const double at[3] = { px, 101, pz };
+        if (!game::AddPiece(SITE, { o.t.half.x, o.t.half.y, o.t.half.z }, o.t.kg, at, 0)) return 0;
+        arms = (int)rocks.size() - 1;
+        return 1;
+    }
+    return 0;
+}
+static void Show(const char* title, const char* state, const char* work, const char* smooth, const char*) { card = title; state_ = state; work_ = work ? work : ""; turn_ = smooth ? smooth : ""; }
+static double Spill(uintptr_t s, const char* what, double x, double z, double m3) {
+    if (has_barrow && std::hypot(barrow.at[0] - std::sin(barrow.yaw) * .5 - x, barrow.at[2] - std::cos(barrow.yaw) * .5 - z) < .5) {
+        const double in = std::min(m3, .12 - barrow.load.m3);
+        if (in > 0) { strcpy(barrow.load.material, what); barrow.load.m3 += in; return in; }
+        return 0;
+    }
+    return take(s, what, x, z, m3);
+}
+static int Takes(double (*t)(uintptr_t, const char*, double, double, double)) { take = t; return 1; }
+static int Way(int (*)(uintptr_t, const HandSpot*)) { return 1; }
+static double Holds() { return .12; }
+static int Barrows(HandBarrow* out, int most) { if (has_barrow && most > 0) *out = barrow; return has_barrow; }
+static int SetLoad(uint32_t, const HandLoad* l) { barrow.load = *l; return 1; }
+static HandToolsApi hand_api{};
+const HandToolsApi* HandToolsBind() {
+    hand_api.version = 1; hand_api.AddTool = AddTool; hand_api.TakeUp = TakeUp; hand_api.Card = Show; hand_api.Spill = Spill; hand_api.Takes = Takes; hand_api.Way = Way;
+    hand_api.BarrowHolds = Holds; hand_api.Barrows = Barrows; hand_api.SetLoad = SetLoad;
+    return &hand_api;
+}
+static void HandTick() {
+    static bool was_e = false;
+    if (arms >= 0) for (const Tool& o : tools) if (game::IsPiece(SITE, (size_t)arms, { o.t.half.x, o.t.half.y, o.t.half.z })) {
+        HandGrip mine = o.t.grip;
+        HandHeld h{};
+        h.site = SITE; memcpy(&h.at, &rocks[(size_t)arms].p, sizeof h.at); h.me[0] = px; h.me[1] = 100.9; h.me[2] = pz; h.look = down; h.grip = &mine;
+        h.work_pressed = key_e && !was_e; h.work_held = key_e; h.smooth_held = key_r;
+        o.t.held(&h);
+        for (int i = 0; i < 2; i++) for (int k = 0; k < 3; k++) CHECK(std::isfinite(mine.hand[i][k]) && std::fabs(mine.hand[i][k]) < 1.2f);
+        if (arms >= 0) memcpy(&game::HeldBy(SITE), &mine, sizeof mine);
+        break;
+    }
+    was_e = key_e;
+}
+
+// ---- the loader, Planner and Economy
+static MLApi ml_api{};
+static void Log(const char*, const char* f, ...) { va_list a; va_start(a, f); char s[512]; vsnprintf(s, sizeof s, f, a); va_end(a); if (strcmp(s, "ready")) printf("log: %s\n", s); }
+const MLApi* MLBind() {
+    ml_api.version = 5; ml_api.Log = Log;
+    ml_api.Subscribe = [](const char*, int, void* f) { tick = (void (*)(uintptr_t))f; return 1; };
+    ml_api.KeyHeld = [](const char* mod, const char* n) { CHECK(!strcmp(mod, "hand_tools")); return (int)(strcmp(n, "work") ? key_r : key_e); };
+    ml_api.Setting = [](const char*, const char*, char*, int) { return 0; };
+    ml_api.Toast = [](const char* t) { toast = t; toasts.push_back(t); };
+    ml_api.PlayerPos = [](uintptr_t, double* o) { o[0] = px; o[1] = 100.9; o[2] = pz; return 1; };
+    ml_api.Session = [](int*) { return 0; };
+    return &ml_api;
+}
+static std::vector<PlanPiece> plan;
+static unsigned plan_changes = 1;
+static PlannerApi plan_api{};
+const PlannerApi* PlannerBind() {
+    plan_api.IsOpen = [] { return 0; };
+    plan_api.Map = [] { return "valley"; };
+    plan_api.Changes = [] { return plan_changes; };
+    plan_api.Option = [](const PlanPiece*, const char*) { return 3.; };
+    plan_api.Pieces = [](const char* type, PlanPiece* out, int most) { int n = 0; for (const PlanPiece& p : plan) if (!strncmp(p.type, type, strlen(type))) { if (out && n < most) out[n] = p; n++; } return n; };
+    plan_api.Piece = [](uint32_t id, PlanPiece* out) { for (const PlanPiece& p : plan) if (p.id == id) { *out = p; return 1; } return 0; };
+    plan_api.SetState = [](uint32_t id, int s) { for (PlanPiece& p : plan) if (p.id == id) p.state = s; plan_changes++; return 1; };
+    return &plan_api;
+}
+static double money = 2000; static std::map<std::string, double> measured;
+static EconomyApi eco{};
+const EconomyApi* EconomyBind() {
+    eco.Founded = [] { return 1; }; eco.IsOpen = [] { return 0; }; eco.Money = [] { return money; };
+    eco.Price = [](const char* i) { return !strcmp(i, "ready_mix") ? 160. : 220.; };
+    eco.Charge = [](const char* i, double n, const char*) { const double d = n * eco.Price(i); if (d > money + 1e-6) return 0; money -= d; return 1; };
+    eco.Item = [](const EconomyItem*) { return 1; }; eco.Counts = [](const char*) {}; eco.Measure = [](const char* m, double v) { measured[m] = v; };
+    eco.Tag = [](uintptr_t) { return 0u; };
+    return &eco;
+}
+
+static void Step(int n = 1) { while (n--) { Carry(); HandTick(); tick(SITE); draw(SITE); } }
+static void PressE() { key_e = true; Step(3); key_e = false; Step(3); }
+static void PressR() { key_r = true; Step(3); key_r = false; Step(3); }
+static void Stand(double x, double z, double yaw) { px = x; pz = z; facing = yaw; Step(20); }
+static bool Said(const char* what) { return std::any_of(toasts.begin(), toasts.end(), [&](const std::string& t) { return t.find(what) != std::string::npos; }); }
+static void Later(double seconds) { host::ground.now += seconds; Step(30); }
+
+int main(int n, char**) {
+    thin_ones = n > 1;
+    const fs::path root = fs::temp_directory_path() / "concrete_play";
+    fs::remove_all(root);
+    fs::create_directories(root / "saves");
+    Field f; field = &f;
+    save_file = (root / "saves/valley.save").string();
+    std::ofstream(save_file) << "game";
+    DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr);
+    Step(90);
+    CHECK(tools.size() == 42 && rocks.empty());
+
+    // a pile comes to rest and comes apart
+    Mach pile{ "conc_boards_15", 12, 12, .3, {}, {} };
+    machines.push_back(&pile);
+    Step(120);
+    CHECK(machines.empty() && rocks.size() == 20);
+    for (const Rock& r : rocks) CHECK(r.p.at[1] - r.h.y > 100);
+    rocks.clear();
+    Mach steel{ "conc_rebar", 12, 12, 0, {}, {} };
+    machines.push_back(&steel);
+    Step(120);
+    CHECK(machines.empty() && rocks.size() == 36);
+    rocks.clear();
+
+    // four boards of 2 m, each from outside, make a form. The player looks at the spot 2.2 m ahead of them
+    const int m2 = SizeNamed("15x200");
+    const double look_ahead = std::clamp(1.5 / std::tan(.7), .9, 3.);
+    const struct { double x, z, yaw; } from[4] = { { 1, -look_ahead, 0 }, { 1, 2 + look_ahead, PI }, { -look_ahead, 1, PI / 2 }, { 2 + look_ahead, 1, -PI / 2 } };
+    for (int i = 0; i < 4; i++) {
+        Stand(from[i].x, from[i].z, from[i].yaw);
+        CHECK(pieces::TakeUp(m2) && arms >= 0);
+        Step(20);
+        CHECK(card == "Form board, 15 cm high, 2 m" && work_ == "Stand it there");
+        PressE();
+        CHECK(arms < 0 && (int)rocks.size() == i + 1 && (int)forms::All().size() == i + 1);
+    }
+    CHECK(host::ground.Forms().size() == 1 && host::ground.Forms()[0].cells.size() == 64);
+    Step(20);
+    CHECK(state_.find("It takes 0.60 m3") != std::string::npos && work_ == "Take it down");
+    // one is taken down, turned all the way round, and stood up again
+    PressE();
+    CHECK(arms >= 0 && forms::All().size() == 3 && host::ground.Forms().empty());
+    Step(20);
+    for (int i = 0; i < 4; i++) PressR();
+    PressE();
+    CHECK(arms < 0 && forms::All().size() == 4 && host::ground.Forms().size() == 1);
+    // where one stands there is no room for another
+    Stand(from[0].x, from[0].z, from[0].yaw);
+    CHECK(pieces::TakeUp(m2));
+    Step(20);
+    CHECK(work_.empty() && !state_.empty());
+    PressE();
+    CHECK(arms >= 0 && !toast.empty() && forms::All().size() == 4);
+    game::RemoveRock(SITE, (size_t)arms);
+    // a rock lies in the way
+    rocks.push_back({ { .3f, .3f, .3f }, PoseAt(1, 100.3, -4, 0), false });
+    Stand(1, -4 - look_ahead, 0);
+    CHECK(pieces::TakeUp(m2));
+    Step(20);
+    CHECK(work_.empty() && state_ == "Something loose lies in the way");
+    game::RemoveRock(SITE, (size_t)arms);
+    rocks.erase(rocks.end() - 1);
+    CHECK(rocks.size() == 4);
+
+    // a bar
+    Stand(1, -1.6, 0);
+    CHECK(pieces::TakeUp(pieces::REBAR_200));
+    Step(20);
+    if (work_ != "Lay it there") PressR();
+    Stand(1, 1 - 1.78, 0);
+    PressE();
+    CHECK(arms < 0 && host::ground.Bars().size() == 1);
+
+    // a wheelbarrow is tipped outside against the braces: it goes over the board
+    CHECK(Near(take(SITE, "wet_concrete", -.3, 1, .05), .05) && host::ground.WetAt({ 7, 7 }) && !host::ground.WetAt({ -2, 4 }));
+
+    // the truck: fills at a plant for money, and its lever goes back when the form is full
+    Mach plant{ "conc_batch_plant", 0, 40, 0, {}, {} }, truck{ "conc_mixer_truck", 1, 9.5, 0, {}, {} };
+    machines.push_back(&plant); machines.push_back(&truck);
+    Stand(-8, -8, 0);
+    truck.levers["fill"] = 1;
+    Step(40);
+    CHECK(truck.levers["fill"] == 0 && Said("no batch plant near"));
+    plant.z = 20;
+    truck.levers["fill"] = 1;
+    Step(60 * 21);
+    CHECK(truck.levers["fill"] == 0 && Said("Full: 7 m3") && Near(money, 2000 - 7 * 160, .5) && truck.rams["drum_ram"] != 0);
+    truck.levers["pour"] = 1;
+    Step(60 * 16);
+    CHECK(truck.levers["pour"] == 0 && Said("The form is full"));
+    const double in = host::ground.Volume();
+    CHECK(in >= .6 - 1e-6 && in < .62);
+    CHECK(Near(trucks::Keep()[0].load.m3 + in, 7.05, 1e-6) && drawn > 0);
+    truck.levers["pour"] = 1;                                      // again: a mound
+    Step(40);
+    CHECK(truck.levers["pour"] == 1 && host::ground.Volume() > in);
+    truck.levers["pour"] = 0;
+    truck.speed = 5; truck.levers["pour"] = 1; Step(3);
+    CHECK(truck.levers["pour"] == 0 && Said("Too fast to pour"));
+    truck.speed = 0;
+
+    // the board does not come off now, neither with E nor lifted
+    Stand(from[2].x, from[2].z, from[2].yaw);
+    CHECK(work_.empty() && state_.find("hard in") != std::string::npos);
+    PressE();
+    CHECK(arms < 0 && forms::All().size() == 4 && Said("still wet"));
+    for (size_t i = 0; i < rocks.size(); i++) if (rocks[i].p.at[0] < 0) { arms = (int)i; break; }
+    Step(30);
+    CHECK(arms < 0 && forms::All().size() == 4 && host::ground.Forms().size() == 1);
+
+    // the screed, walked backwards over the form
+    Stand(1, .4, 0);
+    CHECK(pieces::TakeUp(pieces::SCREED));
+    Stand(1, 2.1 - .8, 0);
+    key_e = true;
+    for (int i = 0; i < 260; i++) { pz -= .01; Step(); }
+    key_e = false; Step(5);
+    double worst = 0;
+    for (At a : host::ground.Forms()[0].cells) worst = std::max(worst, std::fabs(High(f, a) + host::ground.WetAt(a)->m - 100.15));
+    CHECK(worst < .003);
+    game::RemoveRock(SITE, (size_t)arms);
+
+    // the float: too early, then right
+    Stand(1, -1.3, 0);
+    CHECK(pieces::TakeUp(pieces::FLOAT));
+    Step(30);
+    CHECK(card == "Float" && state_.find("Too wet yet") != std::string::npos);
+    Later(120);
+    key_r = true;
+    Step(60);
+    for (double x = 0; x <= 2; x += .3) for (int i = 0; i < 40; i++) { px = x; pz = -1.6 + i * .05; Step(); }
+    key_r = false; Step(3);
+    int smooth = 0;
+    for (At a : host::ground.Forms()[0].cells) smooth += host::ground.WetAt(a)->finish == SMOOTH;
+    CHECK(smooth > 40);
+    game::RemoveRock(SITE, (size_t)arms);
+
+    // the game saves, the map is left and opened again: the same boards, the same concrete, the same load
+    const double wet_was = host::ground.Volume(), load_was = trucks::Keep()[0].load.m3;
+    fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(1));
+    Step(70);
+    const std::string other = save_file;
+    tick(SITE + 1);                                                // another map for a moment
+    CHECK(host::site == SITE + 1);
+    Step(200);
+    CHECK(host::site == SITE && Near(host::ground.Volume(), wet_was, 1e-5) && Near(trucks::Keep()[0].load.m3, load_was, 1e-6) && forms::All().size() == 4);
+
+    // hard: it is ground, it counts, and the boards come off
+    Later(600);
+    Step(400);
+    CHECK(host::ground.Volume() == 0 && host::ground.Slabs().size() == 1 && Said("The slab is hard: 4.0 m2, 15 cm") && Near(measured["pad_m2"], 4));
+    CHECK(host::ground.Slabs()[0].cells[0].finish <= 2 && std::any_of(host::ground.Slabs()[0].cells.begin(), host::ground.Slabs()[0].cells.end(), [](const SlabCell& c) { return c.bar; }));
+    Stand(from[2].x, from[2].z, from[2].yaw);
+    CHECK(work_ == "Take it down");
+    PressE();
+    CHECK(arms >= 0 && forms::All().size() == 3);
+    game::RemoveRock(SITE, (size_t)arms);
+    machines.clear();
+
+    // the towed mixer: gravel, four bags, 40 seconds, and out into a wheelbarrow and on the ground
+    Mach mixer{ "conc_mixer_trailer", -10, -10, 0, {}, {} };
+    machines.push_back(&mixer);
+    Step(40);
+    for (int i = 0; i < 20; i++) take(SITE, "gravel", -10, -11.2, .02);
+    for (int i = 0; i < 4; i++) {
+        Stand(-10, -12.2, 0);
+        CHECK(pieces::TakeUp(pieces::BAG));
+        Step(20);
+        CHECK(work_ == "Put it in the mixer");
+        PressE();
+        CHECK(arms < 0);
+    }
+    Step(60 * 42);
+    CHECK(Said("The concrete is mixed: 0.35 m3") && work_ == "Hold to tip it out");
+    has_barrow = true; barrow = {}; barrow.id = 1; barrow.at[0] = -10; barrow.at[1] = 100.2; barrow.at[2] = -10.6;
+    key_e = true; Step(100); key_e = false; Step(5);                // behind the wheelbarrow E takes its handles, and nothing else
+    CHECK(mixer.tip < 1 && barrow.load.m3 == 0);
+    Stand(-11.3, -11.1, PI / 2);
+    key_e = true; Step(400); key_e = false; Step(5);
+    CHECK(Near(barrow.load.m3, .12, 1e-6) && Said("The wheelbarrow is full") && mixer.tip > 50 && Near(host::ground.Volume(), 0));
+    has_barrow = false;
+    Step(300);
+    CHECK(mixer.tip < 1);
+    key_e = true; Step(500); key_e = false; Step(20);
+    CHECK(Near(host::ground.Volume(), .23, 1e-4));
+    machines.clear();
+
+    // the paver, and a road of the plan
+    money = 1e6;
+    const auto point = [](uint32_t id, double z) { PlanPiece p{}; p.id = id; strcpy(p.type, "plan.point"); p.at[0] = 10; p.at[1] = 100; p.at[2] = z; return p; };
+    plan = { point(1, -12), point(2, -4) };
+    PlanPiece way{}; way.id = 3; strcpy(way.type, "road.asphalt.3"); way.ends[0] = 1; way.ends[1] = 2;
+    plan.push_back(way); plan_changes++;
+    Mach paver{ "conc_paver", 10, -5, 0, {}, {} }, near_plant{ "conc_batch_plant", 0, -5, 0, {}, {} };
+    machines = { &paver, &near_plant };
+    paver.levers["fill"] = 1;
+    Step(60 * 40);
+    CHECK(Said("Full: 12 m3 of asphalt"));
+    paver.levers["lay"] = 1; paver.speed = 1.5;
+    for (int i = 0; i < 600; i++) { paver.z += .018; Step(); }
+    paver.levers["lay"] = 0; Step(40);
+    CHECK(f.Volume(8) > 1 && Near(f.Volume(8) + trucks::Keep()[0].load.m3, 12, 1e-2) && plan[2].state == PLAN_BUILT && Said("The road is finished") && Near(measured["road_m"], 8));
+
+    // no money, no concrete
+    money = 100;
+    Mach poor{ "conc_mixer_truck", 0, 0, 0, {}, {} };
+    machines.push_back(&poor);
+    Step(20);
+    poor.levers["fill"] = 1;
+    Step(300);
+    CHECK(poor.levers["fill"] == 0 && Said("no money") && money >= 0 && money < 5);
+    fs::remove_all(root);
+    return Done();
+}

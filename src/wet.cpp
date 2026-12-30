@@ -1,0 +1,167 @@
+#include "wet.h"
+#include "company.h"
+#include "trucks.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+using namespace host;
+namespace wet {
+constexpr double SEEN = 150;                                       // m
+static int models[3] = { -1, -1, -1 };
+static std::vector<mix::Piece> surface;
+static unsigned drawn = ~0u, drawn_at = 0;
+static bool ours = false;                                          // we are the ones who spill
+static size_t turn = 0;
+
+// ---- where it lands
+bool Over(double* x, double* z, double reach) {
+    if (ground.FormAt(land.Cell(*x, *z))) return true;
+    const mix::At lo = land.Cell(*x - reach, *z - reach), hi = land.Cell(*x + reach, *z + reach);
+    double best = reach;
+    mix::At to;
+    for (int i = lo.x; i <= hi.x; i++) for (int k = lo.z; k <= hi.z; k++) {
+        const double d = std::hypot(land.X({ i, k }) - *x, land.Z({ i, k }) - *z);
+        if (d < best && ground.FormAt({ i, k })) { best = d; to = { i, k }; }
+    }
+    if (best >= reach) return false;
+    *x = land.X(to); *z = land.Z(to);
+    return true;
+}
+static double BarrowSets() {                                       // Hand Tools has a setting of its own for how long it takes in a wheelbarrow
+    char s[64] = "";
+    const double v = ml->Setting("hand_tools", "minutes until concrete sets", s, sizeof s) ? strtod(s, nullptr) : 0;
+    return v > 0 ? v * 60 : 600;
+}
+static const HandBarrow* Barrow(double x, double z) {
+    static HandBarrow b[64];
+    const int n = std::min(hands->Barrows(b, 64), 64);
+    const HandBarrow* best = nullptr;
+    double near_to = .8;
+    for (int i = 0; i < n; i++) if (const double d = std::hypot(b[i].at[0] - x, b[i].at[2] - z); d < near_to) { near_to = d; best = &b[i]; }
+    return best;
+}
+bool BarrowAt(double x, double z, bool* full) {
+    HandBarrow b[64];
+    const int n = std::min(hands->Barrows(b, 64), 64);
+    bool any = false;
+    *full = false;
+    for (int i = 0; i < n; i++) {                                  // its place is the axle, the tray is behind that
+        if (std::hypot(b[i].at[0] - std::sin(b[i].yaw) * .5 - x, b[i].at[2] - std::cos(b[i].yaw) * .5 - z) > .45) continue;
+        any = true;
+        *full |= b[i].load.m3 > hands->BarrowHolds() - 1e-4;
+    }
+    return any;
+}
+Poured Pour(double x, double z, double m3, double age) {
+    Poured p;
+    if (!(m3 > 0)) return p;
+    if (age < ground.sets) {
+        ours = true;
+        p.took = hands->Spill(site, "wet_concrete", x, z, m3);
+        ours = false;
+        if (const HandBarrow* b = p.took > 0 ? Barrow(x, z) : nullptr) {      // it is as old there as it was here
+            HandLoad l = b->load;
+            if (!strcmp(l.material, "wet_concrete") && l.m3 > 0 && !l.set) {
+                l.age += age / ground.sets * BarrowSets() * std::min(1., p.took / l.m3);
+                hands->SetLoad(b->id, &l);
+            }
+        }
+        if (bool full; p.took <= 0 && BarrowAt(x, z, &full) && full) { p.full = "The wheelbarrow is full"; return p; }
+        if (p.took > 0 && p.took < m3 - 1e-9) { p.full = "The wheelbarrow is full"; return p; }
+        if (p.took > 0) return p;
+    }
+    const mix::Form* f = ground.FormAt(land.Cell(x, z));
+    const double room = f ? ground.Room(*f) : 0;
+    p.took = ground.Pour(x, z, m3, age);
+    if (f && room > 1e-3 && room <= m3) p.full = "The form is full";
+    return p;
+}
+static double Take(uintptr_t s, const char* material, double x, double z, double m3) {
+    if (ours || !site || s != site || !material) return 0;
+    if (!strcmp(material, "gravel") || !strcmp(material, "quartz_gravel")) return trucks::Gravel(x, z, m3);
+    if (strcmp(material, "wet_concrete")) return 0;
+    double age = 0;
+    if (const HandBarrow* b = Barrow(x, z); b && !strcmp(b->load.material, "wet_concrete")) age = std::min(b->load.age / BarrowSets(), .95) * ground.sets;
+    Over(&x, &z, .6);
+    return ground.Pour(x, z, m3, age);
+}
+static int Way(uintptr_t s, const HandSpot* spot) { return site && s == site && trucks::Under(spot->x, spot->z) ? HAND_OPEN : HAND_NO_SAY; }
+void Join() {
+    if (!hands->Takes(Take)) ml->Log(MOD, "Hand Tools does not pass on what is poured: wheelbarrows cannot be tipped into a form");
+    hands->Way(Way);
+}
+void Open() {
+    static const char* const NAMES[] = { "wet_rough.mesh", "wet_stiff.mesh", "wet_smooth.mesh" };
+    for (int i = 0; i < 3; i++) models[i] = Model(NAMES[i]);
+    surface.clear();
+    drawn = ~0u; drawn_at = 0;
+}
+
+// ---- time goes by
+static void Steps() {
+    if (foot) ground.Tread(me[0], me[2]);
+    HandBarrow b[64];
+    const int n = std::min(hands->Barrows(b, 64), 64);
+    for (int i = 0; i < n; i++) if (b[i].held) ground.Tread(b[i].at[0], b[i].at[2]);
+}
+static void Tracks() {                                             // of what drives or slides through it
+    static std::vector<std::pair<uintptr_t, mix::Rect>> was;
+    std::vector<std::pair<uintptr_t, mix::Rect>> now;
+    for (size_t i = 0; i < game::Machines(site); i++) {
+        mix::Rect r; double low;
+        const uintptr_t m = game::Machine(site, i);
+        if (!m || !MachineRect(i, &r, &low)) continue;
+        now.push_back({ m, r });
+        const auto o = std::find_if(was.begin(), was.end(), [&](const auto& w) { return w.first == m; });
+        if (o == was.end() || std::hypot(o->second.x - r.x, o->second.z - r.z) < .03) continue;
+        r.half_w *= .9; r.half_l *= .75;                           // a chute or a bucket reaches out over it
+        if (!ground.Under(r)) continue;
+        const double reach = std::hypot(r.half_w, r.half_l);
+        const mix::At lo = land.Cell(r.x - reach, r.z - reach), hi = land.Cell(r.x + reach, r.z + reach);
+        for (int x = lo.x; x <= hi.x; x++) for (int z = lo.z; z <= hi.z; z++) {
+            const double px = land.X({ x, z }), pz = land.Z({ x, z });
+            const mix::Wet* w = mix::Covers(r, px, pz) ? ground.WetAt({ x, z }) : nullptr;
+            if (w && std::fabs(w->ground + w->m - low) < 1.5) ground.Tread(px, pz);
+        }
+    }
+    was = std::move(now);
+}
+static void Counts() {
+    double m2 = 0;
+    for (const mix::Slab& s : ground.Slabs()) if (s.finished) m2 += (double)s.cells.size() * land.cell * land.cell;
+    company::Slabs(m2);
+    for (uint32_t id : ground.fresh) for (const mix::Slab& s : ground.Slabs()) if (s.id == id)
+        ml->Toast(Says("The slab is hard: %.1f m2, %.0f cm thick", (double)s.cells.size() * land.cell * land.cell, s.Thick(land.cell) * 100).c_str());
+    ground.fresh.clear();
+}
+void Tick() {
+    ground.now += 1 / 60.;
+    ground.Settle();
+    if (!ground.All().empty()) {
+        Steps();
+        if (ticks % 10 == 0) Tracks();
+    }
+    if (ticks % 30 == 0) ground.Check(turn++);                     // somebody may dig beside a form
+    if (ticks % 600 == 0 && !ground.Forms().empty()) ground.Look();
+    if (!ground.fresh.empty() || ticks % 300 == 0) Counts();
+}
+
+// ---- what one sees
+void Draw() {
+    if (drawn != ground.changes && (ticks - drawn_at >= 6 || drawn_at > ticks || drawn == ~0u)) {
+        surface = ground.Surface();
+        drawn = ground.changes; drawn_at = ticks;
+    }
+    for (const mix::Piece& p : surface) {
+        const double x = (p.from.x + p.w / 2.) * land.cell, z = (p.from.z + p.l / 2.) * land.cell;
+        if (std::hypot(x - me[0], z - me[2]) > SEEN) continue;
+        Pose q = Upright(x, p.y, z, 0);
+        const double w = p.w * land.cell, l = p.l * land.cell;
+        q.x[0] = (float)w; q.x[1] = (float)(w * p.dx);
+        q.z[2] = (float)l; q.z[1] = (float)(l * p.dz);
+        game::Draw(site, models[p.look], q);
+    }
+}
+}

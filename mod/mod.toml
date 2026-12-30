@@ -1,0 +1,17 @@
+name = "Concrete & Asphalt"
+version = "0.1.0"
+author = "Phelms215"
+description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and an asphalt paver."
+loader = "4.0"
+requires = ["hand_tools"]
+events = ["tick"]
+
+[[setting]]
+name = "minutes until concrete sets"
+default = "10"
+help = "How long poured concrete takes to get hard. Hand Tools has the same setting for the concrete in a wheelbarrow."
+
+[[setting]]
+name = "minutes in the truck"
+default = "20"
+help = "How long concrete stays good in a drum, and hot asphalt in the paver."

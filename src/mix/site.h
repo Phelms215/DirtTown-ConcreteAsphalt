@@ -78,6 +78,7 @@ public:
 
     // ---- slabs
     const std::vector<Slab>& Slabs() const { return slabs; }
+    unsigned slab_changes = 0;                                     // goes up when one of them is another
     std::vector<uint32_t> fresh;                                   // finished since this was emptied
 
     struct Kept { std::vector<std::pair<At, Wet>> wet; std::vector<Bar> bars; std::vector<Slab> slabs; };      // born: how old it is, less than 0

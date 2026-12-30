@@ -1,0 +1,247 @@
+#include "pieces.h"
+#include "forms.h"
+#include "mix/data.h"
+#include "mix/file.h"
+#include "work.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <utility>
+#include <vector>
+
+using namespace host;
+namespace pieces {
+static_assert(sizeof(HandPose) == sizeof(Pose));
+Figures figures;
+struct Pile { std::string item; int kind = 0, count = 0; };
+static std::vector<Pile> piles;
+struct Waiting { int kind; double at[3]; float yaw; int tries; };
+static std::vector<Waiting> waiting;
+
+// The game does not make a loose piece of every size, and which ones it makes is only seen when it is asked. So each kind has a few
+// sizes, from the one most like it to one that is sure to be thick enough. The model is drawn where its size is
+constexpr int SIZES_EACH = 3;
+static HandHalf Half(int kind, int nth) {
+    if (kind < mix::SIZE_COUNT) {
+        const mix::Size s = mix::SIZES[kind];
+        const float l = (float)s.lng / 200;
+        if (s.lng == 50) return nth == 0 ? HandHalf{ (float)s.high / 200 + .0007f, .0257f, l - .0013f } : nth == 1 ? HandHalf{ .0803f, .0703f, .3003f } : HandHalf{ .0917f, .0817f, .3017f };
+        const float wide = (float)s.high / 200, thick[3] = { .0287f, .0517f, .0757f }, more[3] = { .0007f, .0027f, .0067f };
+        return { wide + more[nth], thick[nth], l - .0013f + more[nth] };
+    }
+    static const HandHalf OTHERS[][SIZES_EACH] = {
+        { { .0513f, .0513f, .9513f }, { .0607f, .0607f, .9817f }, { .0713f, .0713f, 1.0017f } },
+        { { .0613f, .0613f, .5013f }, { .0713f, .0713f, .5037f }, { .0817f, .0817f, .5113f } },
+        { { .1757f, .0617f, .2513f }, { .1777f, .0817f, .2533f }, { .1797f, .0957f, .2717f } },
+        { { .1063f, .0531f, .7167f }, { .1157f, .0627f, .7253f }, { .1213f, .0757f, .8017f } },
+        { { .0507f, .0507f, .9013f }, { .0557f, .0557f, .9213f }, { .0657f, .0657f, .9907f } } };
+    return OTHERS[kind - mix::SIZE_COUNT][nth];
+}
+static game::Half Size(int kind, int nth) { const HandHalf h = Half(kind, nth); return { h.x, h.y, h.z }; }
+static void Real(int kind, float out[3]) {                         // of the model
+    static const float OTHERS[][3] = { { .0102f, .0102f, 1 }, { .0102f, .0102f, .5f }, { .175f, .06f, .25f }, { .30f, .09f, .94f }, { .022f, .049f, 1 } };
+    if (kind >= mix::SIZE_COUNT) { memcpy(out, OTHERS[kind - mix::SIZE_COUNT], 3 * sizeof(float)); return; }
+    out[0] = (float)mix::SIZES[kind].high / 200; out[1] = (float)mix::Thick(kind) / 2; out[2] = (float)mix::SIZES[kind].lng / 200;
+}
+static float Kg(int kind) {
+    if (kind < mix::SIZE_COUNT) return (float)mix::SIZES[kind].lng / 100 * (mix::SIZES[kind].high == 60 ? 5.7f : (float)mix::SIZES[kind].high * .2f);
+    static const float OTHERS[] = { 3.2f, 1.6f, 25, 4, 7 };
+    return OTHERS[kind - mix::SIZE_COUNT];
+}
+static std::string Id(int kind) {
+    static const char* const OTHERS[] = { "rebar_200", "rebar_100", "cement_bag", "float", "screed" };
+    return kind < mix::SIZE_COUNT ? Says("board_%d_%d", mix::SIZES[kind].high, mix::SIZES[kind].lng) : OTHERS[kind - mix::SIZE_COUNT];
+}
+std::string Title(int kind) {
+    static const char* const OTHERS[] = { "Rebar, 2 m", "Rebar, 1 m", "Cement, 25 kg", "Float", "Screed" };
+    if (kind >= mix::SIZE_COUNT) return OTHERS[kind - mix::SIZE_COUNT];
+    const mix::Size s = mix::SIZES[kind];
+    return Says("%s, %d cm high, %g m", s.high == 60 ? "Plywood" : "Form board", s.high, s.lng / 100.);
+}
+
+// ---- telling Hand Tools of them
+static int made[KINDS];                                            // which of its sizes the game took last
+static int models[KINDS], form_models[mix::SIZE_COUNT], nothing = -1;
+
+static void Draw(int kind, int nth, const HandPose* at, int held) {
+    Pose p;
+    memcpy(&p, at, sizeof p);
+    float real[3];
+    Real(kind, real);
+    const HandHalf h = Half(kind, nth);
+    const float size[3] = { h.x, h.y, h.z };
+    const float* axis[3] = { p.x, p.y, p.z };
+    if (!held) {                                                   // the model lies where the underside of the piece is
+        int k = 0;
+        for (int i = 1; i < 3; i++) if (std::fabs(axis[i][1]) > std::fabs(axis[k][1])) k = i;
+        const double by = (axis[k][1] > 0 ? -1 : 1) * (double)(size[k] - real[k]);
+        for (int i = 0; i < 3; i++) p.at[i] += axis[k][i] * by;
+    } else work::Shift(kind, &p);
+    p.at[3] = p.at[2];
+    game::Draw(site, models[kind], p);
+}
+template <int I> static void HeldOne(HandHeld* h) { work::Held(I / SIZES_EACH, h); }
+template <int I> static void DrawOne(uintptr_t s, const HandPose* at, int held) { if (s == site && ticks) Draw(I / SIZES_EACH, I % SIZES_EACH, at, held); }
+static void LetGo(uintptr_t) { work::LetGo(); }
+template <int... I> static void Tell(int nth, std::integer_sequence<int, I...>) {
+    static void (*const held[])(HandHeld*) = { HeldOne<I>... };
+    static void (*const draw[])(uintptr_t, const HandPose*, int) = { DrawOne<I>... };
+    for (int kind = 0; kind < KINDS; kind++) {
+        const std::string id = "concrete." + Id(kind) + (nth ? "." + std::to_string(nth + 1) : "");
+        HandTool t{};
+        t.id = id.c_str();
+        t.word = kind < mix::SIZE_COUNT ? "wood" : kind == BAG ? "sack" : kind < BAG ? "iron" : "tool";
+        t.half = Half(kind, nth); t.kg = Kg(kind);
+        t.grip = work::Grip(kind);
+        t.held = held[kind * SIZES_EACH + nth]; t.draw = draw[kind * SIZES_EACH + nth]; t.let_go = LetGo;
+        if (!hands->AddTool(&t)) ml->Log(MOD, "Hand Tools did not take %s", id.c_str());
+    }
+}
+static void Three(const mix::Table* t, const char* key, double out[3]) {
+    const std::vector<double> v = t ? t->Numbers(key) : std::vector<double>();
+    for (size_t i = 0; i < 3; i++) out[i] = i < v.size() ? v[i] : 0;
+}
+static void ReadFigures() {
+    std::string text, why;
+    mix::Data d;
+    if (!mix::ReadFile(folder + "concrete_models/figures.toml", &text) || !mix::Parse(text, &d, &why)) {
+        ml->Log(MOD, "concrete_models/figures.toml could not be read. Unpack the mod again. %s", why.c_str());
+        return;
+    }
+    Three(d.One("mixer"), "lip", figures.truck_lip);
+    Three(d.One("trailer"), "lip", figures.trailer_lip);
+    Three(d.One("trailer"), "mouth", figures.trailer_mouth);
+    Three(d.One("float"), "blade", figures.blade);
+    Three(d.One("screed"), "grip", figures.grip);
+    if (const mix::Table* t = d.One("paver")) figures.screed = t->Number("screed");
+    if (const mix::Table* t = d.One("trailer")) figures.trailer_empty = std::max(1., t->Number("pours_deg", 70));
+    if (const mix::Table* t = d.One("float")) figures.pitch = t->Number("pitch_deg", 35);
+    if (const mix::Table* t = d.One("screed")) figures.sole = t->Number("sole", -.045);
+    for (const mix::Table* t : d.All("pile")) {
+        Pile p;
+        const std::string what = t->Text("board");
+        p.item = t->Text("item"); p.count = (int)std::clamp(t->Number("count"), 0., 100.);
+        p.kind = mix::SizeNamed(what);
+        for (int k = mix::SIZE_COUNT; k < KINDS; k++) if (what == Id(k)) p.kind = k;
+        if (p.kind >= 0 && !p.item.empty()) piles.push_back(p);
+    }
+}
+void Join() {
+    ReadFigures();
+    using All = std::make_integer_sequence<int, KINDS * SIZES_EACH>;
+    for (int nth : { 1, 0, 2 }) Tell(nth, All{});                  // the game's prompt knows 32 words. The sizes that are made most likely come first
+    for (int cuts : { 0, 1, 2 }) for (int size = 0; size < mix::SIZE_COUNT; size++) if (mix::HalfLength(size, cuts) > 0) game::CallPiece(HalfOf(size, cuts), "form");
+}
+void Open() {
+    waiting.clear();
+    for (int k = 0; k < KINDS; k++) models[k] = Model((Id(k) + ".mesh").c_str());
+    for (int k = 0; k < mix::SIZE_COUNT; k++) form_models[k] = Model(Says("form_%d_%d.mesh", mix::SIZES[k].high, mix::SIZES[k].lng).c_str());
+    nothing = Model("nothing.mesh");
+}
+
+int KindOf(size_t rock) {
+    for (int k = 0; k < KINDS; k++) for (int n = 0; n < SIZES_EACH; n++) if (game::IsPiece(site, rock, Size(k, n))) return k;
+    return -1;
+}
+bool TakeUp(int kind) {
+    for (int i = 0; i < SIZES_EACH; i++) {
+        const int n = (made[kind] + i) % SIZES_EACH;
+        const std::string id = "concrete." + Id(kind) + (n ? "." + std::to_string(n + 1) : "");
+        if (hands->TakeUp(site, id.c_str())) { made[kind] = n; return true; }
+    }
+    return false;
+}
+void UseUp() { if (const int c = game::Carried(site); c >= 0) game::RemoveRock(site, (size_t)c); }
+
+// ---- laying them down
+static bool Try(Waiting& w) {
+    for (int i = 0; i < SIZES_EACH; i++) {
+        const int n = (made[w.kind] + i) % SIZES_EACH;
+        const game::Half h = Size(w.kind, n);
+        const double at[3] = { w.at[0], w.at[1] + h.y + .05 * w.tries, w.at[2] };
+        if (game::AddPiece(site, h, Kg(w.kind), at, w.yaw)) { made[w.kind] = n; return true; }
+    }
+    w.tries = std::min(w.tries + 1, 40);
+    return false;
+}
+void Put(int kind, const double at[3], double yaw) {
+    Waiting w{ kind, { at[0], at[1], at[2] }, (float)yaw, 0 };
+    if (!Try(w)) waiting.push_back(w);
+}
+static void Stack(const char* item, const double at[3], double yaw) {      // side by side in layers, the longest at the bottom, short ones end to end
+    std::vector<int> all;
+    for (const Pile& p : piles) if (p.item == item) all.insert(all.end(), (size_t)p.count, p.kind);
+    if (all.empty()) return;
+    std::stable_sort(all.begin(), all.end(), [](int a, int b) { return Half(a, 0).z > Half(b, 0).z; });
+    const auto of = [](int kind) { return Half(kind, made[kind]); };
+    const int beside = all[0] == REBAR_200 ? 8 : all[0] < mix::SIZE_COUNT && mix::SIZES[all[0]].high == 60 ? 1 : 2;
+    const double lng = 2 * of(all[0]).z * (all[0] == BAG ? 2 : 1) + .06, wide = 2 * of(all[0]).x + .02, s = std::sin(yaw), c = std::cos(yaw);
+    double along = 0, up = .01, tall = 0;
+    int slot = 0;
+    for (int kind : all) {
+        const HandHalf h = of(kind);
+        if (along + 2 * h.z > lng) { along = 0; if (++slot == beside) { slot = 0; up += tall + .01; tall = 0; } }
+        const double x = (slot - (beside - 1) / 2.) * wide, z = along + h.z - lng / 2;
+        const double put[3] = { at[0] + x * c + z * s, at[1] + up, at[2] - x * s + z * c };
+        Put(kind, put, yaw);
+        along += 2 * h.z + .02;
+        tall = std::max(tall, 2. * Half(kind, made[kind]).y);
+    }
+}
+static void Unpack() {                                             // what was bought comes to rest first
+    static uintptr_t was = 0;
+    static double p0[3];
+    static int still = 0;
+    for (size_t i = 0; i < game::Machines(site); i++) {
+        const uintptr_t m = game::Machine(site, i);
+        double at[3];
+        const Pile* pile = nullptr;
+        for (const Pile& p : piles) if (machine::Is(m, p.item.c_str())) { pile = &p; break; }
+        if (!pile || !game::Where(m, at)) continue;
+        const double moved = std::fabs(at[0] - p0[0]) + std::fabs(at[1] - p0[1]) + std::fabs(at[2] - p0[2]);
+        if (m != was || !(moved <= .02)) { was = m; memcpy(p0, at, sizeof p0); still = 0; return; }
+        if (++still < 4) return;
+        was = 0;
+        float yaw = 0;
+        game::Yaw(site, i, &yaw);
+        const std::string item = pile->item;
+        if (!game::SendBack(site, i)) return;
+        const double g = game::Ground(site, at[0], at[2]);         // it may lie on a truck
+        const double put[3] = { at[0], std::isfinite(g) ? std::max(g, at[1]) : at[1], at[2] };
+        Stack(item.c_str(), put, yaw);
+        return;
+    }
+    was = 0;
+}
+void Tick() {
+    if (ticks % 15) return;
+    Unpack();
+    std::erase_if(waiting, Try);
+}
+
+// ---- boards that stand
+game::Half HalfOf(int size, int cuts) {
+    return { (float)mix::Wide(size) / 2, (float)mix::SIZES[size].high / 200, (float)mix::HalfLength(size, cuts) };
+}
+bool PutBoard(const mix::Board& b, double high) {
+    const mix::Body o = mix::BodyOf(b, land.cell);
+    const int cuts = (b.cut & 1) + (b.cut >> 1);
+    const float in = -1 + 2 * (float)(mix::Thick(b.size) / mix::Wide(b.size)), cross[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { in, 1 } };
+    const float kg = 25 + 60 * (float)(o.half_y * 2 * o.half_z);
+    for (double up = .005; up < .07; up += .02) {
+        const double at[3] = { o.x, high + o.half_y + up, o.z };
+        if (game::AddBar(site, HalfOf(b.size, cuts), cross, kg, at, (float)o.yaw)) return true;
+    }
+    return false;
+}
+bool Variant(size_t rock, int* size, int* cuts) {
+    game::Half h;
+    if (!game::RockHalf(site, rock, &h)) return false;
+    for (int s = 0; s < mix::SIZE_COUNT; s++) {
+        if (std::fabs(h.y - (float)mix::SIZES[s].high / 200) > 5e-4f) continue;
+        for (int c = 0; c < 3; c++) if (mix::HalfLength(s, c) > 0 && game::IsPiece(site, rock, HalfOf(s, c))) { *size = s; *cuts = c; return true; }
+    }
+    return false;
+}
+void DrawForm(int size, const Pose& p) { game::Draw(site, form_models[size], p); }
+}

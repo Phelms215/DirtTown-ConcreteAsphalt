@@ -1,0 +1,121 @@
+// Concrete & Asphalt: forms of any shape out of boards one carries, concrete that runs level in them, is worked by hand and sets, and
+// asphalt for the roads
+#include "api.h"
+#include "company.h"
+#include "forms.h"
+#include "pieces.h"
+#include "road.h"
+#include "trucks.h"
+#include "wet.h"
+#include "work.h"
+#include <windows.h>
+
+using namespace host;
+constexpr unsigned SETTLED = 75;                                   // ticks after which everything on a map lies where it lies
+static bool joined = false;
+
+static mix::State Now() {
+    mix::State s;
+    s.boards = forms::All(); s.site = ground.Keep(); s.rigs = trucks::Keep();
+    return s;
+}
+static void OpenMap(uintptr_t s, const std::string& file, const std::string& save) {
+    const mix::State was = Open(s, file.substr(file.find_last_of("/\\") + 1), save);
+    api::Open();
+    pieces::Open();
+    forms::Open(was.boards);
+    ground.Take(was.site);
+    wet::Open();
+    trucks::Open(was.rigs);
+    road::Open();
+    work::Open();
+}
+static void CloseMap() {
+    if (site) store.Put(Now());
+    site = 0;
+    store.Close();
+}
+static void Files(uintptr_t s) {                                   // often while something is going on, now and then while concrete only gets older
+    static unsigned wrote = 0, was_ground = 0, was_trucks = 0;
+    static size_t was_boards = 0;
+    if (ticks == SETTLED) { wrote = ticks; was_ground = ground.changes; was_trucks = trucks::Changes(); was_boards = forms::All().size(); }
+    const bool changed = ground.changes != was_ground || trucks::Changes() != was_trucks || forms::All().size() != was_boards;
+    const bool ages = !ground.All().empty() || trucks::Any();
+    if ((changed && ticks - wrote >= 120) || (ages && ticks - wrote >= 1200)) {
+        store.Put(Now());
+        wrote = ticks; was_ground = ground.changes; was_trucks = trucks::Changes(); was_boards = forms::All().size();
+    }
+    std::string f, save, title;
+    if (ticks % 15 == 0 && game::SiteFiles(s, &f, &save, &title) && store.Saved(save)) store.Mark(save, Now());
+    if (const std::string trouble = store.Trouble(); !trouble.empty()) {
+        ml->Log(MOD, "%s", trouble.c_str());
+        ml->Toast("Wet concrete and what is in the trucks could not be saved");
+    }
+}
+static void Tick(uintptr_t s) {
+    static uintptr_t was = 0;
+    static std::string file;
+    static unsigned n = 0;
+    if (!api::on) return;
+    if (!joined) {
+        joined = true;
+        if (!Join()) { ml->Log(MOD, "off: it needs the mod Hand Tools"); api::on = false; return; }
+        pieces::Join();
+        wet::Join();
+    }
+    if (ml->Session(nullptr)) {                                    // the players' maps would drift apart
+        static bool said = false;
+        if (!said) ml->Log(MOD, "it does nothing in multiplayer");
+        said = true; site = 0; was = 0;
+        store.Close();
+        return;
+    }
+    if (std::string f, save, title; s != was || n++ % 30 == 0) {
+        if (!game::SiteFiles(s, &f, &save, &title)) f.clear();
+        if (s != was || f != file) {
+            CloseMap();
+            was = s; file = f;
+            if (!f.empty()) OpenMap(s, f, save);
+        }
+    }
+    if (!site) return;
+    ticks++;
+    Look();
+    if (ticks < SETTLED) return;
+    if (ticks % 60 == 0) Settings();
+    pieces::Tick();
+    forms::Tick();
+    wet::Tick();
+    trucks::Tick();
+    work::Tick();
+    road::Tick();
+    Files(s);
+}
+static void Draw(uintptr_t s) {
+    if (!api::on || !site || s != site || ticks < SETTLED) return;
+    forms::Draw(game::Carried(site));
+    wet::Draw();
+    work::Draw();
+}
+
+BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
+    if (why != DLL_PROCESS_ATTACH) return TRUE;
+    DisableThreadLibraryCalls(h);
+    const MLApi* api = MLBind();
+    if (!api) return TRUE;
+    if (api->version < 5) { api->Log(MOD, "off: it needs Dirt Town Mod Loader 4.0 or newer"); return TRUE; }
+    wchar_t at[MAX_PATH] = L"";
+    GetModuleFileNameW(h, at, MAX_PATH);
+    if (wchar_t* cut = wcsrchr(at, L'\\')) cut[1] = 0;
+    char u[MAX_PATH * 3] = "";
+    WideCharToMultiByte(CP_UTF8, 0, at, -1, u, sizeof u, nullptr, nullptr);
+    folder = u;
+    for (char& c : folder) if (c == '\\') c = '/';
+    ml = api;
+    if (!game::Init(api, MOD, Draw)) return TRUE;
+    if (!machine::Init(api, MOD)) { ml->Log(MOD, "off: the trucks cannot be reached in this version of the game"); return TRUE; }
+    if (!ml->Subscribe(MOD, ML_TICK, (void*)&Tick)) { ml->Log(MOD, "off: the loader does not call it"); return TRUE; }
+    api::on = true;
+    ml->Log(MOD, "ready");
+    return TRUE;
+}

@@ -1,0 +1,16 @@
+name = "Concrete & Asphalt SDK example"
+version = "0.1.0"
+author = "Phelms215"
+description = "Shows modders how to work with Concrete & Asphalt. Players do not need it."
+loader = "4.0"
+events = ["tick"]
+
+[[setting]]
+name = "pole"
+default = "none"
+help = "Stands a pole where you are, and tells you when the concrete round it holds."
+
+[[setting]]
+name = "pour"
+default = "none"
+help = "Hold it to pour fresh concrete in front of you."
