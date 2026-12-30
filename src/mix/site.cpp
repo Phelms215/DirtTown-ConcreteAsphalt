@@ -1,6 +1,7 @@
 #include "site.h"
 #include <algorithm>
 #include <unordered_set>
+#include <utility>
 
 namespace mix {
 constexpr double AWAY = 60;                                        // m: what is not closed within that is open ground
@@ -50,23 +51,31 @@ Site::Flood Site::Run(At from, double level, std::unordered_map<Key, double, Has
     Flood f;
     const double least = level - SAME;
     if (!(H(from) < least)) return f;
-    std::unordered_set<Key, Hash> seen{ KeyOf(from) };
+    const auto out = [&](At a) { const auto e = escaped.find(KeyOf(a)); return e != escaped.end() && e->second <= level; };
+    const int reach = (int)(AWAY / land.cell) + 2, wide = 2 * reach + 1;      // nothing farther off is asked about
+    if (passed.size() != (size_t)wide * (size_t)wide) { passed.assign((size_t)wide * (size_t)wide, 0); search = 0; }
+    search++;
+    const auto first = [&](At a) { return std::exchange(passed[(size_t)(a.x - from.x + reach) * (size_t)wide + (size_t)(a.z - from.z + reach)], search) != search; };
+    first(from);
     std::vector<At> todo{ from };
+    f.open = out(from);
     while (!todo.empty() && !f.open) {
         const At a = todo.back();
         todo.pop_back();
         f.cells.push_back(a);
-        const auto e = escaped.find(KeyOf(a));
-        if ((e != escaped.end() && e->second <= level) || Apart(a, from) * land.cell > AWAY) { f.open = true; break; }
-        int ways[4] = { 0, 1, 2, 3 };
-        std::sort(ways, ways + 4, [&](int p, int q) { return Apart(Next(a, p), from) < Apart(Next(a, q), from); });
+        if (Apart(a, from) * land.cell > AWAY) { f.open = true; break; }
+        int ways[4] = { 0, 1, 2, 3 }, far[4];
+        for (int way : ways) { const At n = Next(a, way); far[way] = (n.x - from.x) * (n.x - from.x) + (n.z - from.z) * (n.z - from.z); }
+        std::sort(ways, ways + 4, [&](int p, int q) { return far[p] < far[q]; });
         for (int way : ways) {
             if (const double* top = Wall(a, way)) { f.lowest = std::min(f.lowest, *top); continue; }
             const At n = Next(a, way);
-            if (!seen.insert(KeyOf(n)).second) continue;
+            if (!first(n)) continue;
             const double h = H(n);
             if (!std::isfinite(h)) { f.open = true; break; }
-            if (h < least) todo.push_back(n);
+            if (!(h < least)) continue;
+            if (out(n)) { f.open = true; break; }                  // asked here and not when its turn comes, or each cell along a board runs its own 60 m
+            todo.push_back(n);
         }
     }
     if (f.open) for (At a : f.cells) {

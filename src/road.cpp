@@ -16,7 +16,7 @@ static std::vector<Stretch> all;
 static unsigned plan = ~0u;
 static size_t turn = 0;
 static int gravel = -1;
-constexpr size_t STRIP = 30000;                                    // cells
+constexpr size_t STRIP = 10000;                                    // cells: .05 ms, and round a map of a kilometre in half a minute
 static size_t scanned = 0, black = 0;
 
 void Open() {

@@ -15,3 +15,8 @@ help = "How long poured concrete takes to get hard. Hand Tools has the same sett
 name = "minutes in the truck"
 default = "20"
 help = "How long concrete stays good in a drum, and hot asphalt in the paver."
+
+[[setting]]
+name = "write how long it takes into the log"
+default = "no"
+help = "yes: for finding out what makes the game stutter."

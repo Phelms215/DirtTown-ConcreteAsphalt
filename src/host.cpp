@@ -24,6 +24,7 @@ double me[3] = {}, ahead[2] = { 0, 1 }, lasts = 1200;
 float look = 0;
 bool foot = false, work_pressed = false, work_held = false, turn_pressed = false, smooth_held = false, at_barrow = false;
 int carried = -1;
+bool timed = false;
 mix::Store store;
 
 struct GameLand : mix::Land {
@@ -113,6 +114,8 @@ void Settings() {
     const double sets = Number("minutes until concrete sets", .1, 1000, 10) * 60;
     if (sets != ground.sets) { ground.sets = sets; ground.changes++; }
     lasts = Number("minutes in the truck", .1, 1000, 20) * 60;
+    char s[16];
+    timed = ml->Setting(MOD, "write how long it takes into the log", s, sizeof s) && s[0] == 'y';
 }
 mix::State Open(uintptr_t s, const std::string& map, const std::string& save) {
     site = s; ticks = 0;

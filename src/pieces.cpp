@@ -1,4 +1,5 @@
 #include "pieces.h"
+#include "clock.h"
 #include "forms.h"
 #include "mix/data.h"
 #include "mix/file.h"
@@ -80,7 +81,8 @@ static void Draw(int kind, int nth, const HandPose* at, int held) {
     p.at[3] = p.at[2];
     game::Draw(site, models[kind], p);
 }
-template <int I> static void HeldOne(HandHeld* h) { work::Held(I / SIZES_EACH, h); }
+static Clock held_clock{ "in the arms" };                          // it runs in Hand Tools' tick, not in ours
+template <int I> static void HeldOne(HandHeld* h) { held_clock.Start(); work::Held(I / SIZES_EACH, h); held_clock.Stop(); }
 template <int I> static void DrawOne(uintptr_t s, const HandPose* at, int held) { if (s == site && ticks) Draw(I / SIZES_EACH, I % SIZES_EACH, at, held); }
 static void LetGo(uintptr_t) { work::LetGo(); }
 template <int... I> static void Tell(int nth, std::integer_sequence<int, I...>) {

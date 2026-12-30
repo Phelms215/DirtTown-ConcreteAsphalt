@@ -43,7 +43,7 @@ static bool Stands(size_t rock, mix::Board* b) {
 }
 // Its stakes hold it: pushed a little out of its place it still counts, and goes back there as soon as nothing is in the way
 constexpr double GIVES = .22, TURNS = .26;                         // m and radians
-static std::string InWay(const mix::Board& b, double low, int but = -1);
+static std::string InWay(const mix::Board& b, double low, int but = -1, bool sure = true);
 static bool Shifted(size_t rock, const mix::Board& b) {
     int size, cuts;
     Pose p;
@@ -144,12 +144,32 @@ void Tick() {
 }
 
 // ---- standing one up
-static std::string InWay(const mix::Board& b, double low, int but) {      // but: not this loose piece
+// The rocks near the player. To ask all ten thousand where they lie takes too long for each tick, so they are gone through over 20 of them
+static const std::vector<size_t>& Close() {
+    constexpr double ROUND = 12, WALKS = 4;                        // m. A board stands up to 3 m off, and InWay looks 4 m round it
+    static std::vector<size_t> found, next;
+    static size_t upto = 0;
+    static unsigned last = 0;
+    static double from[2], began[2];                               // where the player was
+    const size_t n = game::Rocks(site);
+    const auto off = [](double x, double z) { return std::hypot(me[0] - x, me[2] - z); };
+    const bool all_now = ticks - last > 2 || off(from[0], from[1]) > WALKS;
+    if (all_now) { next.clear(); upto = 0; }
+    if (!upto) { began[0] = me[0]; began[1] = me[2]; }
+    for (const size_t end = all_now ? n : std::min(n, upto + n / 20 + 1); upto < end; upto++)
+        if (Pose p; game::RockAt(site, upto, &p) && off(p.at[0], p.at[2]) < ROUND) next.push_back(upto);
+    if (upto >= n) { found.swap(next); next.clear(); upto = 0; from[0] = began[0]; from[1] = began[1]; }
+    last = ticks;
+    return found;
+}
+static std::string InWay(const mix::Board& b, double low, int but, bool sure) {      // but: not this loose piece. sure: all rocks are asked, not only those Close knows of
     mix::Rect r = mix::RectOf(mix::BodyOf(b, land.cell));
     if (mix::Depth(r, { me[0], me[2], 0, .2, .2 }) > 0) return "You stand in the way";
     if (ground.Under(r)) return "Wet concrete is in the way";
     const int in_arms = game::Carried(site);
-    for (size_t i = 0; i < game::Rocks(site); i++) {
+    const std::vector<size_t>* close = sure ? nullptr : &Close();
+    for (size_t k = 0, n = close ? close->size() : game::Rocks(site); k < n; k++) {
+        const size_t i = close ? (*close)[k] : k;
         Pose p; game::Half h; double from, to; mix::Board o;
         if ((int)i == in_arms || (int)i == but || !game::RockHalf(site, i, &h) || !game::RockAt(site, i, &p)) continue;
         if (std::hypot(p.at[0] - r.x, p.at[2] - r.z) > r.half_l + r.half_w + 3) continue;
@@ -181,7 +201,7 @@ void Held(int size, HandHeld* h) {
     Aim(3, &x, &z);
     ghost.spot = mix::Stand(land, all, size, (Toward() + turn) & 3, x, z);
     std::string why = ghost.spot.why;
-    if (why.empty()) why = InWay(ghost.spot.board, ghost.spot.low);
+    if (why.empty()) why = InWay(ghost.spot.board, ghost.spot.low, -1, h->work_pressed != 0);
     ghost.ok = why.empty(); ghost.at = ticks;
     Card(pieces::Title(size).c_str(), ghost.ok ? "Look where it is to stand" : why, ghost.ok ? "Stand it there" : nullptr, "Turn it");
     if (!h->work_pressed || open || !work::Ready()) return;

@@ -204,12 +204,15 @@ static void Lands(Truck& t) {                                      // the ground
     const double y = w ? w->ground + w->m : mix::High(land, a);
     t.stream.on[0] = t.lip[0]; t.stream.on[1] = std::isfinite(y) ? y : t.stream.edge[1] - 1; t.stream.on[2] = t.lip[2];
 }
-static std::string InForm(const Truck& t) {
-    const mix::Form* f = ground.FormAt(land.Cell(t.lip[0], t.lip[2]));
+static std::string InForm(const Truck& t) {                        // each cell of it is asked, so not every tick: only the driver's own truck gets here
+    static struct { mix::At at; unsigned changes = 0, when = 0; std::string text; } said;
+    const mix::At at = land.Cell(t.lip[0], t.lip[2]);
+    const mix::Form* f = ground.FormAt(at);
     if (!f) return "";
-    const double in = ground.Holds(*f);
-    if (in > 0 && ground.Room(*f) < .005) return Says("The form is full, %.2f m3", in);
-    return Says("%.2f of %.2f m3 are in the form", in, in + ground.Room(*f));
+    if (said.at == at && said.changes == ground.changes && ticks - said.when < BATCH) return said.text;
+    const double in = ground.Holds(*f), room = ground.Room(*f);
+    said = { at, ground.changes, ticks, in > 0 && room < .005 ? Says("The form is full, %.2f m3", in) : Says("%.2f of %.2f m3 are in the form", in, in + room) };
+    return said.text;
 }
 static void Tells(Truck& t) {                                      // the driver sees neither into the drum nor, often, into the form
     const bool sat = machine::Driven(site) == t.m, any = t.load.m3 + t.coming > 0;

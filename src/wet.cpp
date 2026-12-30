@@ -134,9 +134,13 @@ static void Tracks() {                                             // of what dr
     was = std::move(now);
 }
 static void Counts() {
-    double m2 = 0, curb = 0;
-    for (const mix::Slab& s : ground.Slabs()) if (s.finished) m2 += (double)s.cells.size() * land.cell * land.cell;
-    for (const mix::Slab& s : ground.Slabs()) curb += mix::Curb(s, land.cell);
+    static unsigned counted = ~0u;
+    static double m2 = 0, curb = 0;
+    if (counted != ground.slab_changes) {
+        counted = ground.slab_changes; m2 = curb = 0;
+        for (const mix::Slab& s : ground.Slabs()) if (s.finished) m2 += (double)s.cells.size() * land.cell * land.cell;
+        for (const mix::Slab& s : ground.Slabs()) curb += mix::Curb(s, land.cell);
+    }
     company::Slabs(m2);
     company::Curbs(curb);
     for (uint32_t id : ground.fresh) for (const mix::Slab& s : ground.Slabs()) if (s.id == id)
@@ -150,8 +154,8 @@ void Tick() {
         Steps();
         if (ticks % 10 == 0) Tracks();
     }
-    if (ticks % 30 == 0) ground.Check(turn++);                     // somebody may dig beside a form
-    if (ticks % 600 == 0 && !ground.Forms().empty()) ground.Look();
+    if (ticks % 600 == 7 && !ground.Forms().empty()) ground.Look();      // 7: not in the tick in which a truck's batch lands
+    else if (ticks % 30 == 7) ground.Check(turn++);                // somebody may dig beside a form
     if (!ground.fresh.empty() || ticks % 300 == 0) Counts();
 }
 

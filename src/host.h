@@ -28,6 +28,7 @@ extern mix::Land& land;
 extern mix::Site ground;                                           // the concrete of the open map
 extern mix::Store store;
 extern double lasts;                                               // seconds a load stays good in a drum or a hopper
+extern bool timed;                                                 // the setting that writes into the log how long we take
 
 bool Join();                                                       // finds the other mods. false: Hand Tools is not there
 mix::State Open(uintptr_t site, const std::string& map, const std::string& save);

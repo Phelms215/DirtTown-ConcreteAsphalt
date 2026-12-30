@@ -107,6 +107,7 @@ private:
     double Area() const { return land.cell * land.cell; }
     void Changed() { changes++; }
 
+    std::vector<uint32_t> passed; uint32_t search = 0;             // of Run: which search came by here last
     Land& land;
     std::vector<Board> boards;
     std::unordered_map<Key, double, Hash> walls[2];                // [0]: between a cell and the one at x - 1, [1]: at z - 1

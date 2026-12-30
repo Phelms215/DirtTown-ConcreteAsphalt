@@ -50,8 +50,9 @@ namespace game {
 bool Init(const MLApi*, const char*, void (*d)(uintptr_t)) { draw = d; return true; }
 bool SiteFiles(uintptr_t, std::string* f, std::string* s, std::string* t) { *f = "maps/valley.toml"; *s = save_file; *t = "Valley"; return true; }
 bool Look(uintptr_t, float* h, float* yaw, float* pitch) { *h = 0; *yaw = (float)(-facing - PI); *pitch = down; return !seated; }
-int LoadModel(uintptr_t, const char* path) { return fs::exists(path) ? 5 : -1; }
-void Draw(uintptr_t, int model, const Pose& p) { CHECK(model >= 0 && std::isfinite(p.at[0] + p.at[1] + p.at[2] + p.x[0] + p.y[1] + p.z[2])); drawn++; }
+static std::vector<std::string> loaded; static std::map<std::string, int> drew;       // how often each model was drawn
+int LoadModel(uintptr_t, const char* path) { if (!fs::exists(path)) return -1; loaded.push_back(fs::path(path).stem().string()); return (int)loaded.size() - 1; }
+void Draw(uintptr_t, int model, const Pose& p) { CHECK(model >= 0 && std::isfinite(p.at[0] + p.at[1] + p.at[2] + p.x[0] + p.y[1] + p.z[2])); drawn++; drew[loaded[(size_t)model]]++; }
 void Wear(uintptr_t, size_t rock, int) { CHECK(rock < rocks.size()); }
 float CellSize(uintptr_t) { return .25f; }
 float Ground(uintptr_t, double x, double z) { return (float)High(*field, field->Cell(x, z)); }
@@ -277,12 +278,22 @@ int main(int n, char**) {
     PressE();
     CHECK(arms >= 0 && !toast.empty() && forms::All().size() == 4);
     game::RemoveRock(SITE, (size_t)arms);
-    // a rock lies in the way
-    rocks.push_back({ { .3f, .3f, .3f }, PoseAt(1, 100.3, -4, 0), false });
+    // a rock lies in the way. One that rolled there a moment ago is seen at the latest when E is pressed
     Stand(1, -4 - look_ahead, 0);
     CHECK(pieces::TakeUp(m2));
-    Step(20);
+    for (int i = 0; i < 400; i++) rocks.push_back({ { .1f, .1f, .1f }, PoseAt(30 + i % 20, 100.1, 30 + i / 20, 0), false });
+    Step(50);
+    CHECK(work_ == "Stand it there");
+    rocks.push_back({ { .3f, .3f, .3f }, PoseAt(1, 100.3, -4, 0), false });
+    Step(1);
+    CHECK(work_ == "Stand it there");
+    toast.clear();
+    PressE();
+    CHECK(arms >= 0 && toast == "Something loose lies in the way" && forms::All().size() == 4);
+    Step(25);
     CHECK(work_.empty() && state_ == "Something loose lies in the way");
+    std::swap(rocks[5], rocks.back());
+    rocks.erase(rocks.begin() + 6, rocks.end());
     game::RemoveRock(SITE, (size_t)arms);
     rocks.erase(rocks.end() - 1);
     CHECK(rocks.size() == 4);

@@ -1,6 +1,7 @@
 // Concrete & Asphalt: forms of any shape out of boards one carries, concrete that runs level in them, is worked by hand and sets, and
 // asphalt for the roads
 #include "api.h"
+#include "clock.h"
 #include "company.h"
 #include "forms.h"
 #include "pieces.h"
@@ -52,6 +53,7 @@ static void Files(uintptr_t s) {                                   // often whil
         ml->Toast("Wet concrete and what is in the trucks could not be saved");
     }
 }
+static Clock tick_clock{ "tick" }, draw_clock{ "draw" };
 static void Tick(uintptr_t s) {
     static uintptr_t was = 0;
     static std::string file;
@@ -80,23 +82,25 @@ static void Tick(uintptr_t s) {
     }
     if (!site) return;
     ticks++;
+    tick_clock.Start();
     Look();
     if (ticks < SETTLED) return;
     if (ticks % 60 == 0) Settings();
-    pieces::Tick();
-    forms::Tick();
-    wet::Tick();
-    trucks::Tick();
-    work::Tick();
-    road::Tick();
-    Files(s);
+    static constexpr struct { const char* of; void (*tick)(); } PARTS[] = {
+        { "pieces", pieces::Tick }, { "forms", forms::Tick }, { "wet", wet::Tick }, { "trucks", trucks::Tick }, { "work", work::Tick }, { "road", road::Tick } };
+    tick_clock.Lap("look");
+    for (const auto& part : PARTS) { part.tick(); tick_clock.Lap(part.of); }
+    Files(s); tick_clock.Lap("files");
+    tick_clock.Stop();
 }
 static void Draw(uintptr_t s) {
     if (!api::on || !site || s != site || ticks < SETTLED) return;
-    forms::Draw(game::Carried(site));
-    wet::Draw();
-    trucks::Draw();
-    work::Draw();
+    draw_clock.Start();
+    forms::Draw(game::Carried(site)); draw_clock.Lap("forms");
+    wet::Draw(); draw_clock.Lap("wet");
+    trucks::Draw(); draw_clock.Lap("trucks");
+    work::Draw(); draw_clock.Lap("work");
+    draw_clock.Stop();
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
