@@ -130,7 +130,7 @@ static void ReadFigures() {
 void Join() {
     ReadFigures();
     using All = std::make_integer_sequence<int, KINDS * SIZES_EACH>;
-    for (int nth : { 1, 0, 2 }) Tell(nth, All{});                  // the game's prompt knows 32 words. The sizes that are made most likely come first
+    for (int nth : { 1, 0, 2 }) Tell(nth, All{});                  // the sizes that are made most likely come first
     for (int cuts : { 0, 1, 2 }) for (int size = 0; size < mix::SIZE_COUNT; size++) if (mix::HalfLength(size, cuts) > 0) game::CallPiece(HalfOf(size, cuts), "form");
 }
 void Open() {

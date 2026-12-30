@@ -208,6 +208,7 @@ static std::string InForm(const Truck& t) {
     const mix::Form* f = ground.FormAt(land.Cell(t.lip[0], t.lip[2]));
     if (!f) return "";
     const double in = ground.Holds(*f);
+    if (in > 0 && ground.Room(*f) < .005) return Says("The form is full, %.2f m3", in);
     return Says("%.2f of %.2f m3 are in the form", in, in + ground.Room(*f));
 }
 static void Tells(Truck& t) {                                      // the driver sees neither into the drum nor, often, into the form
