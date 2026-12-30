@@ -29,6 +29,7 @@ void Middle(const Board& b, double cell, double* x, double* z);    // of its inn
 struct Body { double x = 0, z = 0, yaw = 0, half_x = 0, half_y = 0, half_z = 0; };
 constexpr double PLANK = .04, PLYWOOD = .056;                      // how thick they are
 inline double Thick(int size) { return SIZES[size].high == 60 ? PLYWOOD : PLANK; }
+constexpr double LITRES = 13.6, SOLID = .97;                        // the game makes no loose piece under 13 litres. SOLID: what its slightly rounded ends leave of a box
 double Wide(int size);                                             // from the inner face to the end of the braces, as the models have it
 Body BodyOf(const Board& b, double cell);
 inline Rect RectOf(const Body& b) { return { b.x, b.z, b.yaw, b.half_x, b.half_z }; }

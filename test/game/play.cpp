@@ -65,7 +65,12 @@ static bool Made(const Half& h, const double at[3], float yaw) {
     return true;
 }
 bool AddPiece(uintptr_t, const Half& h, float kg, const double at[3], float yaw) { CHECK(kg > 0); return Made(h, at, yaw); }
-bool AddBar(uintptr_t, const Half& h, const float cross[4][2], float kg, const double at[3], float yaw) { CHECK(kg > 0 && cross[3][0] > -1 && cross[3][0] < 0); return Made(h, at, yaw); }
+bool AddBar(uintptr_t, const Half& h, const float cross[4][2], float kg, const double at[3], float yaw) {
+    CHECK(kg > 0 && cross[3][0] > -1 && cross[3][0] <= 1);
+    const bool enough = 8 * h.x * h.y * h.z * .97f * (3 + cross[3][0]) / 4 >= .0131f;   // the game makes none under 13 litres
+    CHECK(enough);
+    return enough && Made(h, at, yaw);
+}
 bool IsPiece(uintptr_t, size_t i, const Half& h) { const Half& o = rocks[i].h; return rocks[i].ours && std::fabs(o.x - h.x) < 5e-4f && std::fabs(o.y - h.y) < 5e-4f && std::fabs(o.z - h.z) < 5e-4f; }
 void CallPiece(const Half&, const char* w) { CHECK(strlen(w) == 4); }
 size_t Rocks(uintptr_t) { return rocks.size(); }

@@ -4,7 +4,7 @@
 
 namespace mix {
 constexpr double GAP = .01;                                        // between the ends of two bodies in a row, on each side
-constexpr double SHORTEST = .08;                                   // half of the shortest body that still stands
+constexpr double SHORTEST = .10;                                   // half of the shortest body that still stands
 constexpr double LEVEL = 1 / 3.;                                   // of its height the ground under a board may be out, and its top off its neighbour's
 constexpr int CLOSE = 2;                                           // cells from the end of a board to the end it is drawn to
 
@@ -63,11 +63,12 @@ static bool SameEdges(const Board& a, const Board& b) {
 static bool Taken(const Board& b, const std::vector<Board>& standing) {
     return std::any_of(standing.begin(), standing.end(), [&](const Board& o) { return SameEdges(b, o); });
 }
+static double Litres(const Body& o) { return 8000 * o.half_x * o.half_y * o.half_z * SOLID; }
 static bool Room(Board* b, const std::vector<Board>& standing, double cell) {      // round an inner corner the braces of two boards would meet
     for (int cut : { 0, 1, 2, 3 }) {
         b->cut = cut;
         const Body body = BodyOf(*b, cell);
-        if (body.half_z < SHORTEST) continue;
+        if (body.half_z < SHORTEST || Litres(body) < LITRES) continue;
         if (std::none_of(standing.begin(), standing.end(), [&](const Board& o) { return Depth(RectOf(body), RectOf(BodyOf(o, cell))) > .004; })) return true;
     }
     b->cut = 0;

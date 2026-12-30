@@ -40,6 +40,8 @@ int main() {
         std::vector<Board> all = Put(f, {}, 1, 0, 0, .5);          // braces +x, from the corner at 0, 0 on
         const Spot s = Stand(f, all, 1, 3, .5, 0);                 // braces +z, from the same corner
         CHECK(s.why.empty() && s.board.cut != 0 && End(s.board, 0) == (At{ 0, 0 }));
+        const Body made = BodyOf(s.board, .25);
+        CHECK(8000 * made.half_x * made.half_y * made.half_z * SOLID >= LITRES);
         CHECK(Depth(RectOf(BodyOf(s.board, .25)), RectOf(BodyOf(all[0], .25))) <= .004);
     }
     {   // its top is level with its neighbour's when that is not too far off

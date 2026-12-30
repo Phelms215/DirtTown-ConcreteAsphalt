@@ -226,7 +226,9 @@ game::Half HalfOf(int size, int cuts) {
 bool PutBoard(const mix::Board& b, double high) {
     const mix::Body o = mix::BodyOf(b, land.cell);
     const int cuts = (b.cut & 1) + (b.cut >> 1);
-    const float in = -1 + 2 * (float)(mix::Thick(b.size) / mix::Wide(b.size)), cross[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { in, 1 } };
+    // the plank and the slope of its braces. A small one is filled up between them, or the game makes no body of it: see LITRES
+    const double box = 8 * o.half_x * o.half_y * o.half_z * mix::SOLID, slope = .5 + mix::Thick(b.size) / mix::Wide(b.size) / 2;
+    const float in = (float)(4 * std::clamp(std::max(slope, mix::LITRES / 1000 / box), 0., 1.) - 3), cross[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { in, 1 } };
     const float kg = 25 + 60 * (float)(o.half_y * 2 * o.half_z);
     for (double up = .005; up < .07; up += .02) {
         const double at[3] = { o.x, high + o.half_y + up, o.z };
