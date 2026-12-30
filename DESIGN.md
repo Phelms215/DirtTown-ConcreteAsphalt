@@ -28,7 +28,7 @@ Boards, tools, rebar and bags are never vehicles. No menus of "press here, then 
 ## Where it comes from
 - Mixer truck (7 m3) and batch plant: from `core`, through the machine link. Pours into forms, wheelbarrows (Hand Tools `Spill`), and on the ground.
 - Towed mixer (350 L): the old model on the game's new hitch (`[tow_eye]`, as `infra_wire_trailer`). Cement bags are loose pieces; gravel goes in with the shovel; the drum turns; it is tipped by hand (a ram with `pump = "hand"`).
-- Asphalt: the paver we have stays as a stand-in, through the machine link, until the user finds one made by somebody else. No more work goes into it. Roads count by what lies on the ground, so it does not matter who laid it.
+- Asphalt: the paver we have stays as a stand-in, through the machine link, until there is a good one made by somebody else. No more work goes into it. Roads count by what lies on the ground, so it does not matter who laid it.
 
 ## Several people, one site
 All state belongs to a place, a board, a truck: never "the" truck. Any truck with concrete can fill any form.
