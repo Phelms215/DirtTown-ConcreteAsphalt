@@ -171,7 +171,7 @@ struct Watch {
     ULONGLONG heard;
     int steps, rams;
     double speed;
-    uint32_t down, pressed, release;                               // a bit for each lever
+    uint32_t down, pressed;                                        // a bit for each lever
     Ask ram[RAMS];
 };
 static Watch watch[WATCHED];
@@ -233,14 +233,6 @@ int Steps(uintptr_t m) {
     const Watch* w = Look(m);
     return w ? w->steps : 0;
 }
-bool Release(uintptr_t m, const char* name) {
-    int i; uintptr_t row;
-    if (!B || !m || !FindIndex(m, LEVER, name, &i, &row) || i > 31 || !Byte(row + TOGGLE, false) || Byte(m + B->copy, true)) return false;
-    const Locked l;
-    Watch* w = Look(m);
-    if (w) w->release |= 1u << i;
-    return w != nullptr;
-}
 bool Ram(uintptr_t m, const char* name, float ask, float rate) {
     int i; uintptr_t row;
     if (!B || !m || !std::isfinite(ask) || !std::isfinite(rate) || !FindIndex(m, RAM, name, &i, &row)) return false;
@@ -257,29 +249,6 @@ bool Ram(uintptr_t m, const char* name, float ask, float rate) {
 }
 
 // ---- in the machine's step, after its script and before the game reads the lists
-static void LetGo(uintptr_t m, int i) {                            // what the game does after a step in which a script let go of a toggle
-    int bit = 0;
-    for (int k = 0; k < i; k++) {
-        const uintptr_t r = Row(m, LEVER, k);
-        bit += r && At<uint8_t>(r + TOGGLE) && At<int>(r + CHANNEL) >= 0;
-    }
-    const uintptr_t row = Row(m, LEVER, i);
-    if (!row || At<int>(row + CHANNEL) < 0) return;
-    List& l = At<List>(m + B->let_go);                             // the game takes this list to let go of the player's own latch too
-    if (l.n >= MOST) return;
-    bool in = false;
-    for (uint64_t k = 0; k < l.n; k++) in |= At<int>(l.p + k * 4) == i;
-    if (!in && l.n == l.room) {
-        const uint64_t room = std::max<uint64_t>(4, l.room * 2);
-        const uintptr_t p = Fn<uintptr_t (*)(uint64_t)>(B->alloc.rva)(room * 4), was = l.p;
-        if (l.n) memcpy((void*)p, (void*)was, (size_t)l.n * 4);
-        l.p = p; l.room = room;
-        Fn<void (*)(uintptr_t)>(B->release.rva)(was);
-    }
-    if (!in) At<int>(l.p + l.n++ * 4) = i;
-    At<uint32_t>(m + B->latches) &= ~(1u << bit);
-    At<float>(At<uintptr_t>(m + B->levers) + (size_t)At<int>(row + VALUE) * 4) = 0;
-}
 static void Drive(uintptr_t m, const Ask& a) {
     const uint64_t n = At<uint64_t>(m + B->joints);
     if (n >= MOST || (uint64_t)a.ram >= n) return;
@@ -313,9 +282,7 @@ static void After(Watch& w, void* world, float dt, const void* input) {
         if (down && !(w.down & bit)) w.pressed |= bit;
         w.down = down ? w.down | bit : w.down & ~bit;
     }
-    if (At<uint8_t>(m + B->copy)) { w.rams = 0; w.release = 0; return; }
-    for (int i = 0; i < 32; i++) if (w.release >> i & 1) LetGo(m, i);
-    w.release = 0;
+    if (At<uint8_t>(m + B->copy)) { w.rams = 0; return; }
     const ULONGLONG now = GetTickCount64();
     for (int k = 0; k < w.rams;) {
         Ask& a = w.ram[k];

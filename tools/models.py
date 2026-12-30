@@ -137,7 +137,7 @@ def main(models, store):
     item('conc_rebar', 'Rebar, 1 and 2 m', steel, sum(l / 100 * n for l, n in BARS.items()) * 1.6)
     item('conc_cement', 'Cement, 16 bags of 25 kg', cement, 25 * BAGS + 15)
     lying = lambda shape, up: lambda p: (shape(p), p.tris.__setitem__(slice(None), [(*(tuple(np.add(q, (0, up, 0))) for q in t[:3]), *t[3:]) for t in p.tris]))[0]
-    item('conc_float', 'Concrete Float', lying(boards.float_, .10), 4, solid=[((.29, .05, .09), (0, .07, .82)), ((.03, .05, .85), (0, .08, -.08))], middle=(0, .08, .2), inertia=(.15, .1, .8), eye=(.03, .12, 0))
+    item('conc_float', 'Concrete Float', lying(boards.float_, .10), 5, solid=[((.29, .05, .09), (0, .07, .82)), ((.03, .05, .85), (0, .08, -.08))], middle=(0, .08, .2), inertia=(.15, .1, .8), eye=(.03, .12, 0))
     item('conc_screed', 'Screed, 2 m', lying(boards.screed, -boards.SOLE), 7, solid=[((.05, .09, 1.0), (0, .09, 0))], middle=(0, .05, 0), inertia=(.05, .08, 1.0), eye=(.02, .19, 0))
     machines.mixer(store); machines.trailer(store); machines.paver(store); ids.extend(('conc_mixer_truck', 'conc_mixer_trailer', 'conc_paver'))
     item('conc_batch_plant', 'Batch Plant, concrete and asphalt', machines.plant, 24000, solid='given', middle=(0, 2.2, 0), inertia=(7, 4, 3), eye=(2.9, 4.9, 0))

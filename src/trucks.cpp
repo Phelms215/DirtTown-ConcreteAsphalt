@@ -23,6 +23,7 @@ struct Truck {
     double at[3] = {};
     mix::Drum load;
     mix::Paver mat;
+    machine::Switch out, in;                                       // pour or lay, and fill
     bool matched = false, pour = false, fill = false, worked = false;
     bool pressed = false, heap = false;                            // the lever was pulled a moment ago. heap: on a form that was full already
     double coming = 0, old = 0, was = 0;                           // m3 on its way down, how old it is by the ground's clock and by the drum's
@@ -110,18 +111,15 @@ static bool PlantNear(const Truck& t) {
 }
 
 // ---- the levers in the cab. Two that are both on: the one pressed last goes on
-static void Stop(Truck& t, const char* lever, const std::string& why) {
-    machine::Release(t.m, lever);
+static void Stop(Truck& t, const std::string& why) {
+    (t.pour ? t.out : t.in).Off();
     Say(t, why);
-    t.worked = false;
+    t.worked = t.pour = t.fill = false;
 }
 static void Levers(Truck& t, const char* out) {
-    double v = 0, f = 0;
-    machine::Lever(t.m, out, &v);
-    machine::Lever(t.m, "fill", &f);
-    bool pour = v > .5, fill = f > .5;
+    bool pour = t.out.Read(t.m, out), fill = t.in.Read(t.m, "fill");
     if (pour && fill) {
-        if (t.pour) { machine::Release(t.m, out); pour = false; } else { machine::Release(t.m, "fill"); fill = false; }
+        if (t.pour) { t.out.Off(); pour = false; } else { t.in.Off(); fill = false; }
     }
     if (pour && !t.pour) t.pressed = true;
     const bool stopped = (t.pour || t.fill) && !pour && !fill;
@@ -133,24 +131,24 @@ static void Pay(Truck& t) { if (t.owed > 0) company::Charge(t.sort == PAVER ? co
 static void Fill(Truck& t) {
     const double holds = KNOWN[t.sort].holds;
     if (!t.fill) { Pay(t); return; }
-    if (!PlantNear(t)) { Stop(t, "fill", "There is no batch plant near. Drive up to one"); Pay(t); return; }
+    if (!PlantNear(t)) { Stop(t, "There is no batch plant near. Drive up to one"); Pay(t); return; }
     if (Speed(t) > .5) return;
     if (mix::Off(t.load, lasts)) { t.load = {}; Say(t, Says("The plant cleared the old %s out", What(t))); changes++; }
     const double most = std::min(FILLS / 60, holds - t.load.m3);
     const double can = company::Affords(t.sort == PAVER ? company::ASPHALT : company::CONCRETE, t.owed + most) - t.owed;
-    if (can < most - 1e-9) { Pay(t); Stop(t, "fill", Says("There is no money for more %s", What(t))); return; }
+    if (can < most - 1e-9) { Pay(t); Stop(t, Says("There is no money for more %s", What(t))); return; }
     t.owed += mix::Fill(t.load, most, holds);
     t.worked = true;
     changes++;
     if (t.owed > 1) Pay(t);
     if (t.load.m3 < holds - 1e-6) return;
     Pay(t);
-    Stop(t, "fill", Says("Full: %.0f m3 of %s", holds, What(t)));
+    Stop(t, Says("Full: %.0f m3 of %s", holds, What(t)));
 }
-static bool HasSome(Truck& t, const char* lever) {
-    if (t.load.m3 <= 0 && t.coming <= 0) { Stop(t, lever, Says("There is no %s %s. Fill up at a batch plant", What(t), Where(t))); return false; }
+static bool HasSome(Truck& t) {
+    if (t.load.m3 <= 0 && t.coming <= 0) { Stop(t, Says("There is no %s %s. Fill up at a batch plant", What(t), Where(t))); return false; }
     if (mix::Off(t.load, lasts)) {
-        Stop(t, lever, t.sort == PAVER ? "The asphalt is cold and hard. A batch plant clears it out" : "The concrete is hard in the drum. A batch plant clears it out");
+        Stop(t, t.sort == PAVER ? "The asphalt is cold and hard. A batch plant clears it out" : "The concrete is hard in the drum. A batch plant clears it out");
         return false;
     }
     return true;
@@ -185,9 +183,9 @@ static void Mixer(Truck& t) {
     Levers(t, "pour");
     Fill(t);
     if (t.load.m3 > 0 || t.fill) machine::Ram(t.m, "drum_ram", t.pour ? -1.f : 1.f, t.pour || t.fill ? 1.f : .4f);
-    const bool flows = t.pour && HasSome(t, "pour");
-    if (flows && land.concrete < 0) { Stop(t, "pour", "This map has no concrete in its ground"); return; }
-    if (flows && Speed(t) > TOO_FAST) Stop(t, "pour", "Too fast to pour");
+    const bool flows = t.pour && HasSome(t);
+    if (flows && land.concrete < 0) { Stop(t, "This map has no concrete in its ground"); return; }
+    if (flows && Speed(t) > TOO_FAST) Stop(t, "Too fast to pour");
     else if (flows) {
         Out(t, POURS / 60 * (t.load.age > lasts * mix::STIFFENS ? .5 : 1));
         t.worked = true;
@@ -199,14 +197,14 @@ static void Mixer(Truck& t) {
         t.pressed = false;
     }
     const char* full = Land(t);
-    if (full && t.pour) Stop(t, "pour", full);
+    if (full && t.pour) Stop(t, full);
 }
 static void Lays(Truck& t) {
     Levers(t, "lay");
     Fill(t);
     if (!t.pour) { t.mat.rolling = false; return; }
-    if (!HasSome(t, "lay")) return;
-    if (land.asphalt < 0) { Stop(t, "lay", "This map has no asphalt in its ground"); return; }
+    if (!HasSome(t)) return;
+    if (land.asphalt < 0) { Stop(t, "This map has no asphalt in its ground"); return; }
     machine::Part body;
     if (!machine::Body(t.m, "chassis", &body)) return;
     const double foot_[3] = { 0, 0, pieces::figures.screed };

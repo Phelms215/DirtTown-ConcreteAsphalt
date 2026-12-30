@@ -47,7 +47,28 @@ double Speed(uintptr_t m);                                        // m/s forward
 // A ram with pump = "hand" always moves. One on an engine's pump needs the engine and a driver, as it does for a script.
 // false: no such ram, one without a pump, or a machine that another player's game runs
 bool Ram(uintptr_t m, const char* name, float ask, float rate = -1);
-bool Release(uintptr_t m, const char* name);                      // lets go of a toggle, as machine.release() does
+
+// A toggle that we can put out as well. The game keeps the player's own latch where only a script gets at it, so this one follows the
+// presses: each turns the latch over, whichever way it stands. Read it every tick, and only one Switch for each toggle
+struct Switch {
+    bool on = false;
+    bool Read(uintptr_t m, const char* name);
+    void Off() { on = false; wait = 0; }
+private:
+    int latch = -1, wait = 0;
+};
+inline bool Switch::Read(uintptr_t m, const char* name) {
+    double v;
+    if (!Lever(m, name, &v)) return on;
+    const int now = v > .5;
+    if (latch < 0) on = now != 0;
+    else if (now != latch) {
+        if (on) Off(); else if (now) on = true; else wait = 6;     // it fell: a press, or the driver got out
+    }
+    latch = now;
+    if (wait && !--wait && Occupied(m)) on = true;
+    return on;
+}
 
 int Steps(uintptr_t m);                                           // how many steps it took since it was first asked something. For tests
 }

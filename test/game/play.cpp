@@ -100,10 +100,9 @@ bool Body(uintptr_t m, const char*, Part* o) {
 }
 void Place(const Part& p, const double m[3], double out[3]) { for (int i = 0; i < 3; i++) out[i] = p.at[i] + p.left[i] * m[0] + p.up[i] * m[1] + p.forward[i] * m[2]; }
 bool Lever(uintptr_t m, const char* n, double* out) { *out = ((Mach*)m)->levers[n]; return true; }
-bool Occupied(uintptr_t) { return false; }
+bool Occupied(uintptr_t) { return true; }
 double Speed(uintptr_t m) { return ((Mach*)m)->speed; }
 bool Ram(uintptr_t m, const char* n, float ask, float) { Mach& a = *(Mach*)m; a.rams[n] = ask; if (!strcmp(n, "drum_tip_ram")) a.tip = std::clamp(a.tip + ask * 25 / 60., 0., 75.); return true; }
-bool Release(uintptr_t m, const char* n) { ((Mach*)m)->levers[n] = 0; return true; }
 }
 
 // ---- Hand Tools
@@ -204,6 +203,8 @@ static void Step(int n = 1) { while (n--) { Carry(); HandTick(); tick(SITE); dra
 static void PressE() { key_e = true; Step(3); key_e = false; Step(3); }
 static void PressR() { key_r = true; Step(3); key_r = false; Step(3); }
 static void Stand(double x, double z, double yaw) { px = x; pz = z; facing = yaw; Step(20); }
+static void Press(Mach& m, const char* toggle) { m.levers[toggle] = 1 - m.levers[toggle]; }      // the game's latch turns over with each press, and nothing of ours moves it
+static auto Times(const char* what) { return std::count_if(toasts.begin(), toasts.end(), [&](const std::string& t) { return t.find(what) != std::string::npos; }); }
 static bool Said(const char* what) { return std::any_of(toasts.begin(), toasts.end(), [&](const std::string& t) { return t.find(what) != std::string::npos; }); }
 static void Later(double seconds) { host::ground.now += seconds; Step(30); }
 
@@ -288,25 +289,25 @@ int main(int n, char**) {
     Mach plant{ "conc_batch_plant", 0, 40, 0, {}, {} }, truck{ "conc_mixer_truck", 1, 9.5, 0, {}, {} };
     machines.push_back(&plant); machines.push_back(&truck);
     Stand(-8, -8, 0);
-    truck.levers["fill"] = 1;
+    Press(truck, "fill");
     Step(40);
-    CHECK(truck.levers["fill"] == 0 && Said("no batch plant near"));
+    CHECK(Times("no batch plant near") == 1);                      // once, though its latch in the game is still over
     plant.z = 20;
-    truck.levers["fill"] = 1;
+    Press(truck, "fill");
     Step(60 * 21);
-    CHECK(truck.levers["fill"] == 0 && Said("Full: 7 m3") && Near(money, 2000 - 7 * 160, .5) && truck.rams["drum_ram"] != 0);
-    truck.levers["pour"] = 1;
+    CHECK(Said("Full: 7 m3") && Near(money, 2000 - 7 * 160, .5) && truck.rams["drum_ram"] != 0);
+    Press(truck, "pour");
     Step(60 * 16);
-    CHECK(truck.levers["pour"] == 0 && Said("The form is full"));
+    CHECK(Said("The form is full"));
     const double in = host::ground.Volume();
     CHECK(in >= .6 - 1e-6 && in < .62);
     CHECK(Near(trucks::Keep()[0].load.m3 + in, 7.05, 1e-6) && drawn > 0);
-    truck.levers["pour"] = 1;                                      // again: a mound
+    Press(truck, "pour");                                      // again: a mound
     Step(40);
-    CHECK(truck.levers["pour"] == 1 && host::ground.Volume() > in);
-    truck.levers["pour"] = 0;
-    truck.speed = 5; truck.levers["pour"] = 1; Step(3);
-    CHECK(truck.levers["pour"] == 0 && Said("Too fast to pour"));
+    CHECK(host::ground.Volume() > in);
+    Press(truck, "pour"); Step(10);
+    truck.speed = 5; Press(truck, "pour"); Step(12);
+    CHECK(Said("Too fast to pour"));
     truck.speed = 0;
 
     // the board does not come off now, neither with E nor lifted
@@ -403,12 +404,12 @@ int main(int n, char**) {
     plan.push_back(way); plan_changes++;
     Mach paver{ "conc_paver", 10, -5, 0, {}, {} }, near_plant{ "conc_batch_plant", 0, -5, 0, {}, {} };
     machines = { &paver, &near_plant };
-    paver.levers["fill"] = 1;
+    Press(paver, "fill");
     Step(60 * 40);
     CHECK(Said("Full: 12 m3 of asphalt"));
-    paver.levers["lay"] = 1; paver.speed = 1.5;
+    Press(paver, "lay"); paver.speed = 1.5;
     for (int i = 0; i < 600; i++) { paver.z += .018; Step(); }
-    paver.levers["lay"] = 0; Step(40);
+    Press(paver, "lay"); Step(40);
     CHECK(f.Volume(8) > 1 && Near(f.Volume(8) + trucks::Keep()[0].load.m3, 12, 1e-2) && plan[2].state == PLAN_BUILT && Said("The road is finished") && Near(measured["road_m"], 8));
 
     // no money, no concrete
@@ -416,9 +417,9 @@ int main(int n, char**) {
     Mach poor{ "conc_mixer_truck", 0, 0, 0, {}, {} };
     machines.push_back(&poor);
     Step(20);
-    poor.levers["fill"] = 1;
+    Press(poor, "fill");
     Step(300);
-    CHECK(poor.levers["fill"] == 0 && Said("no money") && money >= 0 && money < 5);
+    CHECK(Said("no money") && money >= 0 && money < 5);
     fs::remove_all(root);
     return Done();
 }
