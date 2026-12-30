@@ -5,7 +5,7 @@ from meshkit import Part, write_mesh
 from kit import *
 import heavy
 V = lambda *a: np.array(a, float)
-LIP, POST, SCREED = V(0, 1.02, -8.45), V(0, 1.95, -6.15), -7.35                              # the end of the truck's chute; where the paver lays
+LIP, POST, SCREED = V(0, 1.30, -8.45), V(0, 2.10, -6.15), -7.35                              # the end of the truck's chute; where the paver lays
 
 def finish(out, item, title, parts, M, voices=VOICES):
     speck = lambda name, at, parent: (parts.append(Part(name, at, parent)), parts[-1].box(at, (.00001,) * 3, BLACK))
@@ -55,7 +55,7 @@ def mixer(out):
             a, e, g, h = c(t0, -.09), c(t0, .09), c(t1, .09), c(t1, -.09); d.tris += [(a, e, g, ORANGE), (a, g, h, ORANGE), (e, a, g, ORANGE), (g, a, h, ORANGE)]
     d.tube(at(.86), at(.89), .86, STEEL, 32)
     c = part('chute', POST, 'body'); w = (TIP - POST) / np.linalg.norm(TIP - POST); n = np.cross(w, (1, 0, 0)); n = n if n[1] > 0 else -n; Lc = np.linalg.norm(TIP - POST)
-    c.tube(POST - (0, .30, 0), POST + (0, .06, 0), .10, DARK, 16)
+    c.tube(POST - (0, .45, 0), POST + (0, .06, 0), .10, DARK, 16)
     arc = [V(.24 * math.sin(a), .10 - .24 * math.cos(a), 0) for a in np.linspace(-1.35, 1.35, 9)]; P = lambda o, t: POST + w * t + (o[0], 0, 0) + n * o[1]
     for a0, a1 in zip(arc, arc[1:]):
         p0, p1, p2, p3 = P(a0, 0), P(a1, 0), P(a1, Lc), P(a0, Lc); c.tris += [(p0, p1, p2, STEEL), (p0, p2, p3, STEEL), (p0 - n * .008, p2 - n * .008, p1 - n * .008, DARK), (p0 - n * .008, p3 - n * .008, p2 - n * .008, DARK)]
@@ -65,7 +65,7 @@ def mixer(out):
     M += body('drum', 900, [box((.55, .55, 1.6), at(.45), lift(ax))], tuple(A)) + joint('drum', 'hinge', 'chassis', 'drum', A, ax)
     M += body('chute', 60, [box((.22, .10, Lc / 2 - .1), (POST + TIP) / 2 + (0, .02, 0), lift(w))], tuple(POST))
     M += joint('chute', 'hinge', 'chassis', 'chute', POST, (0, 1, 0), -80, 80) + '[[pump]]\nname = "pump"\nengine = "engine"\n\n'
-    M += ram('chute', 30, 9000, 260) + ram('drum', 60, 9000, pump='hand') + running_()
+    M += ram('chute', 30, 9000, 260, pump='hand') + ram('drum', 60, 9000, pump='hand') + running_()
     for a in (('chute', 'Swing the chute', 'axis', 'J / L', ('right', 'left')), ('pour', 'Pour / stop', 'toggle', 'E'), ('fill', 'Fill at a plant / stop', 'toggle', 'R')): M += control(*a)
     finish(out, 'conc_mixer_truck', 'Concrete Mixer Truck, 7 m3', parts, M)
 
