@@ -585,6 +585,42 @@ void Site::Take(const Kept& k) {
     Look();
 }
 
+std::vector<Block> Blocks(Land& land, const Slab& s) {
+    std::vector<Block> out;
+    std::vector<double> h;
+    for (const SlabCell& c : s.cells) if (const double y = High(land, c.at); std::isfinite(y)) h.push_back(y);
+    if (h.size() < s.cells.size() || h.empty()) return out;
+    std::vector<double> sorted = h;
+    std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+    const double level = sorted[sorted.size() / 2];
+    struct Tile { At at; int look; bool used; };
+    std::vector<Tile> all;
+    double top = level;
+    for (size_t i = 0; i < h.size(); i++) {
+        if (h[i] < level - .05) continue;
+        all.push_back({ s.cells[i].at, s.cells[i].finish == ROUGH ? 0 : 1, false });
+        top = std::max(top, std::min(h[i], level + .015));
+    }
+    std::sort(all.begin(), all.end(), [](const Tile& a, const Tile& b) { return a.at.z != b.at.z ? a.at.z < b.at.z : a.at.x < b.at.x; });
+    std::unordered_map<Key, size_t, Hash> index;
+    for (size_t i = 0; i < all.size(); i++) index[KeyOf(all[i].at)] = i;
+    for (Tile& t : all) {
+        if (t.used) continue;
+        Block b{ t.at, 1, 1, top, top, t.look };
+        const auto same = [&](At a) { const auto i = index.find(KeyOf(a)); return i != index.end() && !all[i->second].used && all[i->second].look == t.look; };
+        while (b.w < TILE && same({ t.at.x + b.w, t.at.z })) b.w++;
+        for (bool more = true; more && b.l < TILE;) {
+            for (int x = 0; x < b.w && more; x++) more = same({ t.at.x + x, t.at.z + b.l });
+            b.l += more;
+        }
+        const auto beside = [&](At a) { if (!index.count(KeyOf(a))) if (const double y = High(land, a); std::isfinite(y)) b.low = std::min(b.low, y); };
+        for (int x = 0; x < b.w; x++) { beside({ t.at.x + x, t.at.z - 1 }); beside({ t.at.x + x, t.at.z + b.l }); }
+        for (int z = 0; z < b.l; z++) { beside({ t.at.x - 1, t.at.z + z }); beside({ t.at.x + b.w, t.at.z + z }); }
+        for (int x = 0; x < b.w; x++) for (int z = 0; z < b.l; z++) all[index[KeyOf({ t.at.x + x, t.at.z + z })]].used = true;
+        out.push_back(b);
+    }
+    return out;
+}
 double Curb(const Slab& s, double cell) {                          // how wide: the shorter of the runs through a cell, for most of them
     if (s.cells.empty() || !s.finished) return 0;
     std::unordered_map<Key, bool, Hash> in;

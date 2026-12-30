@@ -13,7 +13,7 @@ Boards, tools, rebar and bags are never vehicles. No menus of "press here, then 
 - Sizes: plank 15 cm high, 0.5 / 1 / 2 / 3 m long; wide plank 30 cm high, 1 / 2 / 3 m; plywood 60 cm high, 1 / 2 m. Bought as piles. All lengths are whole ground cells (0.25 m).
 - In the arms a board is a flat loose piece. A see-through picture shows where it will stand: on the lines between ground cells, square to them, its end meeting the end of a board near it, its top level with that one. E stands it there, R turns it. The braces are on the side of the player; R goes round all four ways.
 - With empty hands at a standing board, E takes it down again: a flat board in the arms. Not while wet concrete leans on it.
-- Refused, with the reason: ground under the board out of level by more than a third of its height; something in the way (say what).
+- Refused, with the reason: ground under the board out of level by more than half of its height; something in the way (say what).
 - Forms are not objects. `mix::Region` floods from the point where concrete lands, over ground cells, and may not cross a line where a board stands, nor climb ground higher than the lowest board's top. Closed: it is a form of whatever shape. Not closed within 60 m: it is open ground.
 
 ## Concrete that is wet

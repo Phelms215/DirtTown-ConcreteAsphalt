@@ -5,7 +5,7 @@
 namespace mix {
 constexpr double GAP = .01;                                        // between the ends of two bodies in a row, on each side
 constexpr double SHORTEST = .10;                                   // half of the shortest body that still stands
-constexpr double LEVEL = 1 / 3.;                                   // of its height the ground under a board may be out, and its top off its neighbour's
+constexpr double LEVEL = .5;                                       // of its height the ground under a board may be out, and its top off its neighbour's
 constexpr int CLOSE = 2;                                           // cells from the end of a board to the end it is drawn to
 
 int SizeNamed(const std::string& name) {

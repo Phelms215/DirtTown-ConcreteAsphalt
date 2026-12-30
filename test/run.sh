@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tries src/mix without the game, and then the rest with a stand-in for the game (test/game). What has not changed is not compiled again; the tests run side by side.
 set -e; cd "$(dirname "$0")/.."; B=build-test; mkdir -p $B/game
-[ -d $B/game/concrete_models ] || python3 tools/models.py $B/game/concrete_models $B/game/items > /dev/null
+[ $B/game/concrete_models/figures.toml -nt tools/boards.py ] && [ $B/game/concrete_models/figures.toml -nt tools/models.py ] && [ $B/game/concrete_models/figures.toml -nt tools/machines.py ] || python3 tools/models.py $B/game/concrete_models $B/game/items > /dev/null
 cat > $B/Makefile <<'M'
 F := -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -MMD -MP
 CORE := $(patsubst src/mix/%.cpp,build-test/%.o,$(wildcard src/mix/*.cpp))

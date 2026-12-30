@@ -118,6 +118,8 @@ def main(models, store):
     save(models, 'float', boards.float_); save(models, 'screed', boards.screed); save(models, 'cement_bag', boards.bag)
     for l in (100, 200): save(models, f'rebar_{l}', boards.rebar, l)
     save(models, 'wet_rough', boards.wet, 12, .018, boards.ROUGH, 7, 5); save(models, 'wet_stiff', boards.wet, 6, .006, boards.STIFF, 3, 8); save(models, 'wet_smooth', boards.wet, 1, 0, boards.SMOOTH, 0, 1)
+    save(models, 'hard_rough', boards.wet, 12, .010, boards.HARD, 4, 6); save(models, 'hard_smooth', boards.wet, 1, 0, boards.HARD, 0, 1)
+    save(models, 'hard_side', lambda p: p.box((0, -.5, 0), (.5, .5, .5), boards.HARD))
     for i in (0, 1): save(models, f'flow_{i}', boards.flow, 21 + i)
     save(models, 'nothing', lambda p: p.box((0, 0, 0), (.0005,) * 3, DARK))
     for name, col in STAKES.items(): save(models, 'stake_' + name, lambda p: p.box((0, 0, 0), (.5, .5, .5), col))

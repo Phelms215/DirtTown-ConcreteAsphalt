@@ -48,6 +48,23 @@ int main() {
         const double spread = Tops(f, pad, &lo);
         CHECK(s.Volume() == 0 && Near(f.Volume(f.concrete), 1.35, 1e-4) && spread > .008 && spread <= UNEVEN + 1e-4);
         CHECK(s.Slabs().size() == 1 && s.Slabs()[0].finished && s.Slabs()[0].cells.size() == 144 && Near(s.Slabs()[0].Thick(.25), .15, 1e-6));
+        {   // seen as one level block with straight sides: every cell once, its sides down to the ground outside
+            const Slab& slab = s.Slabs()[0];
+            const auto cells = [&](const std::vector<Block>& v) { int n = 0; for (const Block& b : v) n += b.w * b.l; return n; };
+            std::vector<Block> v = Blocks(f, slab);
+            double top = 0, low = 1e9;
+            for (const Block& b : v) { top = std::max(top, b.top); low = std::min(low, b.low); }
+            CHECK(cells(v) == 144 && v.size() <= 9 && top - low > .14 && top - low < .18);
+            Layer in[4]; float base;                               // somebody digs into a corner: that is not drawn any more, the rest is, and its new side goes deeper
+            const At a = slab.cells[0].at;
+            f.Get(f.X(a), f.Z(a), in, &base);
+            Layer dug[4]; std::copy(in, in + 4, dug);
+            for (Layer& l : dug) if (l.material == f.concrete) l.thick = 0;
+            f.Set(f.X(a), f.Z(a), dug);
+            CHECK(cells(Blocks(f, slab)) == 143);
+            f.Set(f.X(a), f.Z(a), in);
+            CHECK(cells(Blocks(f, slab)) == 144);
+        }
         CHECK(s.fresh.size() == 1);
         // the same pad again: what is poured on it is no second one
         s.Pour(1, 1, .3, 0);

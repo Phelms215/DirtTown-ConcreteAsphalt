@@ -35,6 +35,10 @@ struct Slab {
     double Thick(double cell) const { return cells.empty() ? 0 : m3 / ((double)cells.size() * cell * cell); }
 };
 double Curb(const Slab& s, double cell);                          // its length in metres when it is as narrow as a curb, else 0
+// A slab as one sees it once it is hard: level tops with straight sides, over the ground it has become, which the game draws rounded.
+// top, and how far down its sides show. Where somebody dug into it there is none
+struct Block { At from; int w = 1, l = 1; double top = 0, low = 0; int look = 0; };
+std::vector<Block> Blocks(Land& land, const Slab& s);
 struct Piece { At from; int w = 1, l = 1; double y = 0, dx = 0, dz = 0; int look = 0; };      // of the surface: cells across x and z, its height in the middle, its slopes. look: ROUGH, 1 stiff, SMOOTH
 
 class Site {

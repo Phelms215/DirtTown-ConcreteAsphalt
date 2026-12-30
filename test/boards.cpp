@@ -61,7 +61,7 @@ int main() {
     }
     {   // ground out of level
         Field f([](double, double z) { return z * .1; });
-        CHECK(!Stand(f, {}, SizeNamed("15x100"), 0, 0, 0).why.empty());
+        CHECK(!Stand(f, {}, SizeNamed("15x200"), 0, 0, 0).why.empty() && Stand(f, {}, SizeNamed("15x100"), 0, 0, 0).why.empty());
         CHECK(Stand(f, {}, SizeNamed("60x100"), 0, 0, 0).why.empty() && Stand(f, {}, SizeNamed("15x50"), 0, 0, 0).why.empty());
     }
     {   // told from its body alone, also where one end is cut

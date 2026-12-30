@@ -5,11 +5,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 
 using namespace host;
 namespace wet {
 constexpr double SEEN = 150;                                       // m
-static int models[3] = { -1, -1, -1 };
+static int models[3] = { -1, -1, -1 }, hard[2] = { -1, -1 }, side = -1;
+static std::unordered_map<uint32_t, std::vector<mix::Block>> blocks;        // of each slab that has set
+static unsigned known = ~0u; static size_t next = 0;
 static std::vector<mix::Piece> surface;
 static unsigned drawn = ~0u, drawn_at = 0;
 static bool ours = false;                                          // we are the ones who spill
@@ -95,6 +98,8 @@ void Join() {
 void Open() {
     static const char* const NAMES[] = { "wet_rough.mesh", "wet_stiff.mesh", "wet_smooth.mesh" };
     for (int i = 0; i < 3; i++) models[i] = Model(NAMES[i]);
+    hard[0] = Model("hard_rough.mesh"); hard[1] = Model("hard_smooth.mesh"); side = Model("hard_side.mesh");
+    blocks.clear(); known = ~0u; next = 0;
     surface.clear();
     drawn = ~0u; drawn_at = 0;
 }
@@ -151,7 +156,30 @@ void Tick() {
 }
 
 // ---- what one sees
+static void Slabs() {
+    const auto& all = ground.Slabs();
+    if (known != ground.slab_changes) {
+        known = ground.slab_changes;
+        for (auto i = blocks.begin(); i != blocks.end();) i = std::none_of(all.begin(), all.end(), [&](const mix::Slab& s) { return s.id == i->first; }) ? blocks.erase(i) : std::next(i);
+        for (const mix::Slab& s : all) if (!blocks.count(s.id)) blocks[s.id] = mix::Blocks(land, s);
+    }
+    if (!all.empty() && ticks % 10 == 0) {                         // somebody may break one up, or pour more on it: one after the other is looked at again
+        const mix::Slab& s = all[next++ % all.size()];
+        if (!s.cells.empty() && std::hypot(land.X(s.cells[0].at) - me[0], land.Z(s.cells[0].at) - me[2]) < SEEN) blocks[s.id] = mix::Blocks(land, s);
+    }
+    for (const auto& [id, list] : blocks) for (const mix::Block& b : list) {
+        const double x = (b.from.x + b.w / 2.) * land.cell, z = (b.from.z + b.l / 2.) * land.cell, w = b.w * land.cell, l = b.l * land.cell;
+        if (std::hypot(x - me[0], z - me[2]) > SEEN) continue;
+        Pose q = Upright(x, b.top + .004, z, 0);
+        q.x[0] = (float)w; q.z[2] = (float)l;
+        game::Draw(site, hard[b.look], q);
+        if (b.top - b.low < .05) continue;
+        q.at[1] = b.top - .02; q.y[1] = (float)(b.top - b.low + .03);
+        game::Draw(site, side, q);
+    }
+}
 void Draw() {
+    Slabs();
     if (drawn != ground.changes && (ticks - drawn_at >= 6 || drawn_at > ticks || drawn == ~0u)) {
         surface = ground.Surface();
         drawn = ground.changes; drawn_at = ticks;
