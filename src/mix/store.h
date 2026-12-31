@@ -13,7 +13,8 @@
 namespace mix {
 struct Rig { std::string item; double at[3] = {}; Drum load; double wide = 0, deep = 0; };      // a truck, a paver, a towed mixer, a grinder. wide, deep: as it is set, 0: as it comes
 struct Haul { std::string item; double at[3] = {}; double m3 = 0, age = 0; bool back = false; double held = 0; };      // hot mix in the bed of any truck. held: so much of it is on its way into a hopper, and not in the game's bed. back: grindings, or mix that went cold, for the plant
-struct State { std::vector<Board> boards; Site::Kept site; std::vector<Rig> rigs; Hot::Kept asphalt; std::vector<Haul> hauls; double grindings = 0; std::vector<Part> parts; };      // grindings: m3 at the plant
+struct Pallet { double at[3] = {}; int left = 0; };                 // of cement, with some of its bags gone
+struct State { std::vector<Board> boards; Site::Kept site; std::vector<Rig> rigs; Hot::Kept asphalt; std::vector<Haul> hauls; double grindings = 0; std::vector<Part> parts; std::vector<Pallet> pallets; };      // grindings: m3 at the plant
 struct Book { std::string stamp; State now, saved; };              // stamp: which writing of the game's save `saved` goes with
 std::string Print(const Book& b);
 bool Read(const std::string& text, Book* out, std::string* why);

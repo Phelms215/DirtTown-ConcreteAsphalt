@@ -99,13 +99,14 @@ int main() {
         CHECK(Read(Print(k), &r, &why) && Print(r) == Print(k) && r.now.rigs[0].wide == 4.5 && r.now.rigs[0].deep == .08 && r.now.grindings == 3.25 && r.saved.grindings == 0);
         CHECK(r.now.asphalt.hot.size() == 9 && Near(r.now.asphalt.hot[8].second.m, .078) && r.now.asphalt.hot[8].second.passes == 1 && r.now.asphalt.fresh.size() == 9 && r.saved.asphalt.hot.empty());
         CHECK(r.now.hauls.size() == 2 && r.now.hauls[0].item == "hauler_2" && Near(r.now.hauls[0].m3, 11.5) && !r.now.hauls[0].back && r.now.hauls[1].back);
+        k.now.pallets = { { { 5, 16.4, -3 }, 9 } }; CHECK(Read(Print(k), &r, &why) && Print(r) == Print(k) && r.now.pallets.size() == 1 && r.now.pallets[0].left == 9 && r.now.pallets[0].at[2] == -3 && r.saved.pallets.empty()); k.now.pallets.clear();
         k.now.asphalt = {}; k.now.hauls.clear(); k.now.grindings = 0;
         CHECK(!Read("format = 2\n", &r, &why) && !Read("[[wet", &r, &why));
         const char* odd = "format = 1\n[[wet]]\nat = [1]\n[[wet]]\nat = [1, 2]\nm = [1, 2]\nage = [1]\nground = [5]\nfinish = \"00\"\n"
             "[[wet]]\nat = [1, 2]\nm = [-1, 0.1]\nage = [1]\nground = [5, 5]\nfinish = \"00\"\n[[wet]]\nat = [1, 2]\nm = [0.1]\nage = [1]\nground = [5]\nfinish = \"9\"\n"
             "[[board]]\nsize = \"15x7\"\n[[board]]\nsize = \"15x50\"\nside = 9\n[[slab]]\nid = 0\n[[slab]]\nid = 4\n[[slab_row]]\nslab = 9\nat = [1, 1]\nlook = \"00\"\n"
-            "[[bar]]\nat = [1, 1]\ncells = 9000\n[[truck]]\nitem = \"x\"\nat = [1, 2]\n";
-        CHECK(Read(odd, &r, &why) && r.now.site.wet.size() == 1 && r.now.boards.empty() && r.now.site.slabs.empty() && r.now.site.bars.empty() && r.now.rigs.empty());
+            "[[bar]]\nat = [1, 1]\ncells = 9000\n[[truck]]\nitem = \"x\"\nat = [1, 2]\n[[pallet]]\nat = [1, 2, 3]\nleft = 0\n[[pallet]]\nleft = 4\n";
+        CHECK(Read(odd, &r, &why) && r.now.site.wet.size() == 1 && r.now.boards.empty() && r.now.site.slabs.empty() && r.now.site.bars.empty() && r.now.rigs.empty() && r.now.pallets.empty());
     }
     {   // another slot keeps its own, and a new game starts with nothing
         Store s;

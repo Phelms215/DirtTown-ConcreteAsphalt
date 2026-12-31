@@ -149,7 +149,70 @@ void Join() {
     for (int nth : { 1, 0, 2 }) Tell(nth, All{});                  // the sizes that are made most likely come first
     for (int cuts : { 0, 1, 2 }) for (int size = 0; size < mix::SIZE_COUNT; size++) if (mix::HalfLength(size, cuts) > 0) game::CallPiece(HalfOf(size, cuts), "form");
 }
-void Open() {
+// ---- a pallet of cement stays what the shop sent, so a truck or a crane can move it. One takes the bags off. Laid out loose, all sixteen in a
+// stack, they were seen to dig a hole in soft ground
+struct Pallet { uintptr_t machine; size_t index; double at[3]; float yaw, covers[4]; int left; };
+static std::vector<Pallet> pallets;
+static std::vector<mix::Pallet> kept;                              // from the save, not found on the map yet
+static unsigned changes = 0;
+unsigned Changes() { return changes; }
+static const Pile* Cement() { for (const Pile& p : piles) if (p.kind == BAG) return &p; return nullptr; }
+static void Look() {
+    const Pile* pile = Cement();
+    std::vector<Pallet> now;
+    for (size_t i = 0; pile && i < game::Machines(site); i++) {
+        Pallet p{ game::Machine(site, i), i, {}, 0, { -.41f, .41f, -.53f, .53f }, pile->count };
+        if (!p.machine || !machine::Is(p.machine, pile->item.c_str()) || !game::Where(p.machine, p.at)) continue;
+        game::Yaw(site, i, &p.yaw); game::Footprint(site, i, p.covers);
+        const auto was = std::find_if(pallets.begin(), pallets.end(), [&](const Pallet& o) { return o.machine == p.machine; });
+        if (was != pallets.end()) p.left = was->left;
+        else {
+            auto best = kept.end(); double least = 3;
+            for (auto k = kept.begin(); k != kept.end(); ++k) if (const double d = std::hypot(k->at[0] - p.at[0], k->at[1] - p.at[1], k->at[2] - p.at[2]); d < least) { least = d; best = k; }
+            if (best != kept.end()) { p.left = std::min(best->left, pile->count); kept.erase(best); }
+        }
+        now.push_back(p);
+    }
+    pallets = now;
+    if (ticks > 1200) kept.clear();                                // gone from this save
+}
+std::vector<mix::Pallet> Keep() {
+    std::vector<mix::Pallet> v = kept;
+    const Pile* pile = Cement();
+    for (const Pallet& p : pallets) if (pile && p.left < pile->count) v.push_back({ { p.at[0], p.at[1], p.at[2] }, p.left });
+    return v;
+}
+static Pallet* Before() {                                          // the one the player stands before and looks at
+    Pallet* best = nullptr;
+    double least = 1.2;
+    for (Pallet& p : pallets) {
+        const double dx = me[0] - p.at[0], dz = me[2] - p.at[2], s = std::sin(p.yaw), c = std::cos(p.yaw), x = dx * c - dz * s, z = dx * s + dz * c, far_ = std::hypot(dx, dz);
+        const double d = std::hypot(x - std::clamp(x, (double)p.covers[0], (double)p.covers[1]), z - std::clamp(z, (double)p.covers[2], (double)p.covers[3]));
+        if (d >= least || std::fabs(me[1] - p.at[1]) > 2.4 || (far_ > .3 && -(dx * ahead[0] + dz * ahead[1]) < .4 * far_)) continue;
+        least = d; best = &p;
+    }
+    return best && game::Machine(site, best->index) == best->machine ? best : nullptr;
+}
+bool Empty(bool can_press) {
+    Pallet* p = Before();
+    if (!p) return false;
+    Card("Pallet of cement", Says("%d %s of 25 kg", p->left, p->left == 1 ? "bag" : "bags"), "Take a bag");
+    if (!work_pressed || !can_press || !TakeUp(BAG)) return true;
+    changes++;
+    if (--p->left <= 0) { game::SendBack(site, p->index); pallets.erase(pallets.begin() + (p - pallets.data())); }      // the empty pallet goes too
+    return true;
+}
+bool PutBack(bool pressed) {
+    Pallet* p = Before();
+    const Pile* pile = Cement();
+    if (!p || !pile || p->left >= pile->count) return false;
+    Card("Cement, 25 kg", Says("%d %s on the pallet", p->left, p->left == 1 ? "bag" : "bags"), "Put it back");
+    if (pressed) { p->left++; changes++; UseUp(); }
+    return true;
+}
+
+void Open(const std::vector<mix::Pallet>& was) {
+    kept = was; pallets.clear();
     waiting.clear();
     for (int k = 0; k < KINDS; k++) models[k] = Model((Id(k) + ".mesh").c_str());
     for (int k = 0; k < mix::SIZE_COUNT; k++) form_models[k] = Model(Says("form_%d_%d.mesh", mix::SIZES[k].high, mix::SIZES[k].lng).c_str());
@@ -213,7 +276,7 @@ static void Unpack() {                                             // what was b
         const uintptr_t m = game::Machine(site, i);
         double at[3];
         const Pile* pile = nullptr;
-        for (const Pile& p : piles) if (machine::Is(m, p.item.c_str())) { pile = &p; break; }
+        for (const Pile& p : piles) if (p.kind != BAG && machine::Is(m, p.item.c_str())) { pile = &p; break; }
         if (!pile || !game::Where(m, at)) continue;
         const double moved = std::fabs(at[0] - p0[0]) + std::fabs(at[1] - p0[1]) + std::fabs(at[2] - p0[2]);
         if (m != was || !(moved <= .02)) { was = m; memcpy(p0, at, sizeof p0); still = 0; return; }
@@ -233,6 +296,7 @@ static void Unpack() {                                             // what was b
 void Tick() {
     if (ticks % 15) return;
     Unpack();
+    Look();
     std::erase_if(waiting, Try);
 }
 

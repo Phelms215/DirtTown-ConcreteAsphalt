@@ -7,7 +7,7 @@ grinder. Other mods can use the concrete too: see [the SDK](docs/sdk.md).
 ## Install
 1. Install the Dirt Town Mod Loader 4.0 or newer, by veilednet.
 2. Install [Hand Tools](https://github.com/Phelms215/DirtTown-HandTools) 0.2.0 or newer. This mod needs it.
-3. Put `ConcreteAsphalt-0.2.0.zip` in the game's `mods` folder as it is, or unpack it there.
+3. Put `ConcreteAsphalt-0.2.1.zip` in the game's `mods` folder as it is, or unpack it there.
 4. Start the game. Everything is at the station.
 
 For single player: in multiplayer it does nothing.
@@ -29,7 +29,7 @@ it takes, and `E` takes the board down again.
 | | |
 |---|---|
 | **Mixer truck** | 7 m3. `R` fills it within 16 m of a batch plant, `J` and `L` swing the chute, `E` pours. It stops when the form is full. Any number of trucks can pour into one form |
-| **Towed mixer** | 0.35 m3. Throw gravel at its mouth with the shovel, and carry bags of cement to it: four bags for a full drum. After 40 seconds it is mixed. Stand at its mouth with empty hands and hold `E` to tip it |
+| **Towed mixer** | 0.35 m3. Throw gravel at its mouth with the shovel, and carry bags of cement to it: four bags for a full drum. The bags come on a pallet that stays whole, so a truck or a crane can move it: `E` with empty hands takes one off, `E` with a bag puts it back. After 40 seconds it is mixed. Stand at its mouth with empty hands and hold `E` to tip it |
 | **Pump truck** | Reaches 7 to 18 m from its boom's turntable. See below |
 | **Wheelbarrow** | Fill it under a chute or the towed mixer, and tip it at the edge of the form |
 
@@ -127,5 +127,5 @@ DIRT_TOWN="/mnt/c/.../Dirt Town" ./build.sh install
 ```
 `src/mix` knows nothing of the game and is what the tests try. `src/game` is the only part that does.
 
-## Licence
+## License
 MIT, see [LICENSE](LICENSE). What it is built with: [THIRD_PARTY.md](THIRD_PARTY.md).

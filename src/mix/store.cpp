@@ -103,6 +103,7 @@ static void Add(Data& d, const std::string& when, const State& s) {
         Table& t = d.Add(when + "bridge_part").Set("item", p.item).Set("foot", Array{ p.foot[0], p.foot[1], p.foot[2] }).Set("yaw", p.yaw).Set("based", p.based);
         if (p.m3 > 0) t.Set("m3", p.m3).Set("age", p.age);
     }
+    for (const Pallet& p : s.pallets) d.Add(when + "pallet").Set("at", Array{ p.at[0], p.at[1], p.at[2] }).Set("left", p.left);
     if (s.grindings > 0) d.Add(when + "plant").Set("grindings", s.grindings);
 }
 std::string Print(const Book& b) {
@@ -200,6 +201,14 @@ static State All(const Data& d, const std::string& when) {        // what makes 
         r.load = { much("m3", HOPPER), much("age", 1e9), much("gravel", TOWED), much("cement", 2 * TOWED), 0 };
         r.wide = much("wide", WIDTH_MOST); r.deep = much("deep", GRIND_MOST);
         s.rigs.push_back(r);
+    }
+    for (const Table* t : d.All(when + "pallet")) {
+        const std::vector<double> at = t->Numbers("at");
+        Pallet p;
+        p.left = Whole(*t, "left");
+        if (at.size() != 3 || !std::isfinite(at[0] + at[1] + at[2]) || p.left < 1 || p.left > 100) continue;
+        std::copy(at.begin(), at.end(), p.at);
+        s.pallets.push_back(p);
     }
     for (const Table* t : d.All(when + "bridge_part")) {
         Part p;

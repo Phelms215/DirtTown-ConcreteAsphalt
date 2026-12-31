@@ -216,7 +216,7 @@ void Held(int kind, HandHeld* h) {
     if (kind < mix::SIZE_COUNT) forms::Held(kind, h);
     else if (kind == pieces::FLOAT) Trowel(h);
     else if (kind == pieces::SCREED) Straighten(h);
-    else if (kind == pieces::BAG) trucks::Bag(h);
+    else if (kind == pieces::BAG) { if (!pieces::PutBack(h->work_pressed && Ready())) trucks::Bag(h); }
     else if (kind == pieces::REMOTE) trucks::Remote(h);
     else Bar(kind, h);
 }
@@ -225,7 +225,7 @@ void Tick() {
     if ((carried >= 0) != (was >= 0)) since = ticks;
     was = carried;
     if (!foot || carried >= 0 || at_barrow || (planner && planner->IsOpen()) || company::WindowOpen()) return;
-    if (!trucks::Empty(Ready()) && !trucks::TakeRemote(Ready()) && !EmptyAtBar(Ready()) && !forms::Empty(Ready())) parts::Empty(Ready());
+    if (!pieces::Empty(Ready()) && !trucks::Empty(Ready()) && !trucks::TakeRemote(Ready()) && !EmptyAtBar(Ready()) && !forms::Empty(Ready())) parts::Empty(Ready());
 }
 static void DrawBars(const mix::Bar& b, int model, bool plain) {
     double x, z, yaw = b.yaw;

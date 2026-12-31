@@ -15,8 +15,12 @@ struct Figures {                                                   // where thin
 extern Figures figures;
 
 void Join();                                                       // once
-void Open();                                                       // the models of a map that was opened
+void Open(const std::vector<mix::Pallet>& pallets);                 // the models of a map that was opened, and the cement that was left on its pallets
 void Tick();                                                       // unpacks what was delivered, and puts what had no room yet
+std::vector<mix::Pallet> Keep();
+unsigned Changes();                                                // goes up when a bag was taken off a pallet or put back
+bool Empty(bool can_press);                                        // with empty hands before a pallet of cement: takes a bag. True: there is one, and it has shown its card
+bool PutBack(bool pressed);                                        // the bag in their arms, before a pallet with room for it
 std::string Title(int kind);
 int KindOf(size_t rock);                                           // -1: not one of ours
 bool TakeUp(int kind);                                             // a new one into the player's empty arms

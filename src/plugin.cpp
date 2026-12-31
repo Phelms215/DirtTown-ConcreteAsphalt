@@ -23,13 +23,13 @@ static mix::State Now() {
     mix::State s;
     s.boards = forms::All(); s.site = ground.Keep(); s.rigs = trucks::Keep();
     asphalt::Keep(&s);
-    s.parts = parts::Keep();
+    s.parts = parts::Keep(); s.pallets = pieces::Keep();
     return s;
 }
 static void OpenMap(uintptr_t s, const std::string& file, const std::string& save) {
     const mix::State was = Open(s, file.substr(file.find_last_of("/\\") + 1), save);
     api::Open();
-    pieces::Open();
+    pieces::Open(was.pallets);
     forms::Open(was.boards);
     ground.Take(was.site);
     wet::Open();
@@ -45,7 +45,7 @@ static void CloseMap() {
     site = 0;
     store.Close();
 }
-static unsigned Loads() { return trucks::Changes() + asphalt::Changes() + parts::Changes(); }
+static unsigned Loads() { return trucks::Changes() + asphalt::Changes() + parts::Changes() + pieces::Changes(); }
 static void Files(uintptr_t s) {                                   // often while something is going on, now and then while concrete only gets older
     static unsigned wrote = 0, was_ground = 0, was_trucks = 0;
     static size_t was_boards = 0;

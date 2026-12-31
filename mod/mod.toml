@@ -1,5 +1,5 @@
 name = "Concrete & Asphalt"
-version = "0.2.0"
+version = "0.2.1"
 author = "Phelms215"
 description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and a pump truck. Set bridge footings, columns and caps. Haul hot asphalt in any dump truck, lay it with the paver, roll it, and grind it off again."
 loader = "4.0"
