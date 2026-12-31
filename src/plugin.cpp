@@ -9,6 +9,8 @@
 #include "trucks.h"
 #include "wet.h"
 #include "work.h"
+#include "off.h"
+#include "game/build.h"
 #include <windows.h>
 
 using namespace host;
@@ -61,13 +63,13 @@ static void Tick(uintptr_t s) {
     if (!api::on) return;
     if (!joined) {
         joined = true;
-        if (!Join()) { ml->Log(MOD, "off: it needs the mod Hand Tools"); api::on = false; return; }
+        if (!Join()) { ml->Log(MOD, "off: it needs the mod Hand Tools"); ml->Toast("Concrete & Asphalt is off: it needs the mod Hand Tools"); api::on = false; return; }
         pieces::Join();
         wet::Join();
     }
     if (ml->Session(nullptr)) {                                    // the players' maps would drift apart
         static bool said = false;
-        if (!said) ml->Log(MOD, "it does nothing in multiplayer");
+        if (!said) { ml->Log(MOD, "it does nothing in multiplayer"); ml->Toast("Concrete & Asphalt does nothing in multiplayer"); }
         said = true; site = 0; was = 0;
         store.Close();
         return;
@@ -117,8 +119,8 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     folder = u;
     for (char& c : folder) if (c == '\\') c = '/';
     ml = api;
-    if (!game::Init(api, MOD, Draw)) return TRUE;
-    if (!machine::Init(api, MOD)) { ml->Log(MOD, "off: the trucks cannot be reached in this version of the game"); return TRUE; }
+    if (!game::Init(api, MOD, Draw)) { off::Say(api, MOD, "Concrete & Asphalt", FindBuild(api->game_id)); return TRUE; }
+    if (!machine::Init(api, MOD)) { ml->Log(MOD, "off: the trucks cannot be reached in this version of the game"); off::Say(api, MOD, "Concrete & Asphalt", false); return TRUE; }
     if (!ml->Subscribe(MOD, ML_TICK, (void*)&Tick)) { ml->Log(MOD, "off: the loader does not call it"); return TRUE; }
     api::on = true;
     ml->Log(MOD, "ready");
