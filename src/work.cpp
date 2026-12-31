@@ -1,6 +1,7 @@
 #include "work.h"
 #include "company.h"
 #include "forms.h"
+#include "parts.h"
 #include "pieces.h"
 #include "trucks.h"
 #include <algorithm>
@@ -17,13 +18,32 @@ static int fits = -1, cut = -1, bars[2] = { -1, -1 };
 static struct { double slide = 0, pitch = .4, x = 0, z = 0; bool on = false; mix::Site::Work did = mix::Site::NOTHING; } trowel;
 static struct { double lower = 0, out = 0, x = 0, z = 0; bool on = false; mix::Site::Work did = mix::Site::NOTHING; } screed;
 static struct { mix::Bar bar; bool ok = false; unsigned at = 0; } ghost;
-static int turn = 0;
-static bool turned = false;
+static Turner turner;
 
+double Turner::Square(double form) {
+    if (ticks < last || ticks - last > 3600) keeps = false;
+    if (ticks < last || ticks - last > 2) set = false;
+    return keeps ? kept : form;
+}
+void Turner::Step(bool key, double comes) {
+    constexpr unsigned HOLD = 15;                                  // ticks: longer is no tap
+    if (ticks < last || ticks - last > 2) { was = key; spun = true; }      // it was down already when this came into the arms
+    last = ticks;
+    if (key && !was) { since = ticks; spun = false; }
+    if (!set) yaw = comes;
+    if (key && was && ticks - since > HOLD && (set || !spun)) {
+        set = spun = keeps = true;
+        yaw += (ticks - since < 90 ? 25 : 60) * mix::PI / 180 / 60;      // slowly at first
+    }
+    if (!key && was && !spun) { set = true; yaw += mix::PI / 2; }
+    yaw = std::remainder(yaw, 2 * mix::PI);
+    if (keeps) kept = std::remainder(yaw, mix::PI / 2);
+    was = key;
+}
 bool Ready() { return ticks - since >= MOMENT; }
 void Changed() { since = ticks; }
 void Open() {
-    since = last = 0; kind_held = -1; trowel = {}; screed = {}; ghost = {};
+    since = last = 0; kind_held = -1; trowel = {}; screed = {}; ghost = {}; turner = {};
     fits = Model("stake_fits.mesh"); cut = Model("stake_cut.mesh");
     bars[0] = Model("rebar_100.mesh"); bars[1] = Model("rebar_200.mesh");
 }
@@ -40,6 +60,7 @@ HandGrip Grip(int kind) {
         return g;
     }
     if (kind == pieces::SCREED) return { { 0, .7071068f, 0, .7071068f }, { { 0, .15f, .5f, 0 }, { 0, .15f, -.5f, 0 } }, { { 0, -1, 0, 0 }, { 0, -1, 0, 0 } } };
+    if (kind == pieces::REMOTE) return { { 0, 0, 0, 1 }, { { .175f, .0f, .0f, 0 }, { -.175f, .0f, .0f, 0 } }, { { -1, 0, 0, 0 }, { 1, 0, 0, 0 } } };
     // boards and bars lie across the arms
     const bool board = kind < mix::SIZE_COUNT;
     const float half = board ? (float)mix::SIZES[kind].lng / 200 : kind == pieces::REBAR_100 ? .5f : 1.f;
@@ -53,7 +74,7 @@ void Shift(int kind, Pose* p) {
 
 // ---- the float
 static double Top(double x, double z) {                            // of what lies there, wet or not
-    const mix::Wet* w = ground.WetAt(land.Cell(x, z));
+    const mix::Wet* w = ground.WetAt(ground.CellAt(x, z));
     return w ? w->ground + w->m : (double)game::Ground(site, x, z);
 }
 static std::string Says(mix::Site::Work did, const mix::Wet* w) {
@@ -85,7 +106,7 @@ static void Trowel(HandHeld* h) {
     h->grip->hand[1][2] = (float)std::max(trowel.slide - .90, -.75);
     h->grip->hand[0][2] = h->grip->hand[1][2] + .37f;
 
-    const mix::Wet* w = ground.WetAt(land.Cell(x, z));
+    const mix::Wet* w = ground.WetAt(ground.CellAt(x, z));
     if (!down) trowel.on = false;
     else if (!trowel.on) {
         trowel.on = true; trowel.x = x; trowel.z = z;
@@ -108,7 +129,7 @@ constexpr double REACH = .45;                                        // how far 
 static void Straighten(HandHeld* h) {
     const double x = h->at.at[0] - h->at.x[0] * REACH, z = h->at.at[2] - h->at.x[2] * REACH, ax = h->at.z[0], az = h->at.z[2], yaw = std::atan2(ax, az);
     const mix::Form* f = nullptr;
-    for (double on : { 0., .5, -.5, .9, -.9 }) if (!f) f = ground.FormAt(land.Cell(x + ax * on, z + az * on));
+    for (double on : { 0., .5, -.5, .9, -.9 }) if (!f) f = ground.FormAt(ground.CellAt(x + ax * on, z + az * on));
     const bool down = h->work_held && f && Ready();
     const double lower = down ? std::clamp(h->at.at[1] + pieces::figures.sole - f->brim, -.3, 1.4) : 0;
     screed.lower += (lower - screed.lower) * .15; screed.out += ((down ? REACH : 0) - screed.out) * .15;
@@ -126,24 +147,50 @@ static void Straighten(HandHeld* h) {
 }
 
 // ---- bars
-static mix::Bar Where(int kind, double x, double z) {
+double Lies(double x, double z, double* bx, double* bz) {    // the way the form there lies: that of the nearest board. bx, bz: a place on it
+    double least = 4, yaw = 0;
+    *bx = *bz = 0;
+    for (const mix::Board& b : forms::All()) {
+        double mx, mz;
+        mix::Middle(b, land.cell, &mx, &mz);
+        const double s = std::sin(mix::Yaw(b)), c = std::cos(mix::Yaw(b)), half = mix::Cells(b) * land.cell / 2, dx = x - mx, dz = z - mz;
+        const double d = std::hypot(dx * c - dz * s, std::max(0., std::fabs(dx * s + dz * c) - half));
+        if (d < least) { least = d; yaw = b.askew ? b.yaw : 0; *bx = b.askew ? mx - s * half : 0; *bz = b.askew ? mz - c * half : 0; }
+    }
+    return yaw;
+}
+static mix::Bar Where(int kind, bool key, double x, double z) {
     mix::Bar b;
+    double ox, oz;
     b.cells = (int)std::lround((kind == pieces::REBAR_200 ? 2 : 1) / land.cell);
-    b.along_x = (std::fabs(ahead[0]) > std::fabs(ahead[1])) != ((turn & 1) != 0);
-    b.from = land.Cell(x, z);
-    int& on = b.along_x ? b.from.x : b.from.z;
-    on = (int)std::lround((b.along_x ? x : z) / land.cell - b.cells / 2.);
+    const double lies = Lies(x, z, &ox, &oz), looks = std::atan2(ahead[0], ahead[1]);
+    const double square = turner.Square(lies);
+    turner.Step(key, square + std::round((looks - square) / (mix::PI / 2)) * mix::PI / 2);      // along the form's boards, whichever is nearer to where one looks
+    b.yaw = turner.yaw;
+    if (const double off = std::remainder(b.yaw - lies, mix::PI / 2); std::fabs(off) < .06) b.yaw -= off;
+    if (std::fabs(std::remainder(b.yaw, mix::PI / 2)) < 1e-6) {
+        b.along_x = std::lround(b.yaw / (mix::PI / 2)) & 1;
+        b.from = land.Cell(x, z);
+        int& on = b.along_x ? b.from.x : b.from.z;
+        on = (int)std::lround((b.along_x ? x : z) / land.cell - b.cells / 2.);
+        b.yaw = 0;
+        return b;
+    }
+    b.askew = true; b.x = x; b.z = z;
+    if (std::fabs(std::remainder(b.yaw - lies, mix::PI / 2)) < 1e-6) {      // as far apart as on the ground's cells, counted from the board
+        const double s = std::sin(b.yaw), c = std::cos(b.yaw), dx = x - ox, dz = z - oz;
+        const double across = (std::floor((dx * c - dz * s) / land.cell) + .5) * land.cell, along = std::round((dx * s + dz * c) / land.cell) * land.cell;
+        b.x = ox + c * across + s * along; b.z = oz - s * across + c * along;
+    }
     return b;
 }
 static void Bar(int kind, HandHeld* h) {
-    if (h->smooth_held && !turned) turn++;
-    turned = h->smooth_held != 0;
     double x, z;
     Aim(2.6, &x, &z);
-    ghost.bar = Where(kind, x, z);
+    ghost.bar = Where(kind, h->smooth_held && !company::WindowOpen(), x, z);
     const std::string why = ground.Refuses(ghost.bar);
     ghost.ok = why.empty(); ghost.at = ticks;
-    Card(pieces::Title(kind).c_str(), ghost.ok ? "It strengthens the concrete round it" : why, ghost.ok ? "Lay it there" : nullptr, "Turn it");
+    Card(pieces::Title(kind).c_str(), ghost.ok ? "It strengthens the concrete round it" : why, ghost.ok ? "Lay it there" : nullptr, "Turn it. Hold to turn it slowly");
     if (!h->work_pressed || !Ready()) return;
     if (!ground.Lay(ghost.bar)) { ml->Toast(why.c_str()); return; }
     ghost.at = 0;
@@ -170,6 +217,7 @@ void Held(int kind, HandHeld* h) {
     else if (kind == pieces::FLOAT) Trowel(h);
     else if (kind == pieces::SCREED) Straighten(h);
     else if (kind == pieces::BAG) trucks::Bag(h);
+    else if (kind == pieces::REMOTE) trucks::Remote(h);
     else Bar(kind, h);
 }
 void Tick() {
@@ -177,14 +225,19 @@ void Tick() {
     if ((carried >= 0) != (was >= 0)) since = ticks;
     was = carried;
     if (!foot || carried >= 0 || at_barrow || (planner && planner->IsOpen()) || company::WindowOpen()) return;
-    if (!trucks::Empty(Ready()) && !EmptyAtBar(Ready())) forms::Empty(Ready());
+    if (!trucks::Empty(Ready()) && !trucks::TakeRemote(Ready()) && !EmptyAtBar(Ready()) && !forms::Empty(Ready())) parts::Empty(Ready());
 }
 static void DrawBars(const mix::Bar& b, int model, bool plain) {
-    const mix::At a = mix::BarCell(b, 0), e = mix::BarCell(b, b.cells - 1);
-    const double x = (land.X(a) + land.X(e)) / 2, z = (land.Z(a) + land.Z(e)) / 2, g = game::Ground(site, x, z), y = g + .05;
+    double x, z, yaw = b.yaw;
+    if (b.askew) { x = b.x; z = b.z; }
+    else {
+        const mix::At a = mix::BarCell(b, 0), e = mix::BarCell(b, b.cells - 1);
+        x = (land.X(a) + land.X(e)) / 2; z = (land.Z(a) + land.Z(e)) / 2; yaw = b.along_x ? mix::PI / 2 : 0;
+    }
+    const double y = game::Ground(site, x, z) + .05;
     if (!std::isfinite(y) || std::hypot(x - me[0], z - me[2]) > 80) return;
-    if (plain) { game::Draw(site, model, Upright(x, y, z, b.along_x ? mix::PI / 2 : 0)); return; }
-    const double half = b.cells * land.cell / 2, p[3] = { x - (b.along_x ? half : 0), y, z - (b.along_x ? 0 : half) }, q[3] = { x + (b.along_x ? half : 0), y, z + (b.along_x ? 0 : half) };
+    if (plain) { game::Draw(site, model, Upright(x, y, z, yaw)); return; }
+    const double half = b.cells * land.cell / 2, s = std::sin(yaw) * half, c = std::cos(yaw) * half, p[3] = { x - s, y, z - c }, q[3] = { x + s, y, z + c };
     DrawBar(model, p, q, .03, .03);
 }
 void Draw() {

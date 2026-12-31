@@ -31,13 +31,19 @@ struct GameBuild {
     uint32_t rocks, rock_items, physics, carried, density, grip;
     uint32_t squat;                                               // a byte: 1 while the figure bends down for a piece. It loses it when that is cut short
     uint32_t hold;                                                // how far off the hands a carried piece may get, in metres, before it is let go
-    Routine rock_make, rock_remove, rock_drop, body_at, lift_choose, lift;
+    Routine rock_make, rock_remove, rock_drop, body_at, body_speed, lift_choose, lift;
     Call prompt; Routine prompt_fn;                               // writes "F  pick up the rock"
     Call stuck; Routine stuck_fn;                                 // is a piece in the ground, and with how many newtons it holds it. Asked before it is lifted
 
     // machines
     int pos_slot;                                                 // a machine's position, in its table of methods
     Routine foot, send_back;
+    Routine make, give;                                           // a new machine out of an item, and whose it is
+    Routine place_at;                                             // sets a machine down anywhere, all of it
+
+    // what lies in beds and buckets: a list, 0x340 bytes for each. Whose it is, and laying a load in it as when a save is read
+    uint32_t beds;
+    Routine bed_owner, bed_lay;
 };
 
 inline const GameBuild kBuilds[] = {
@@ -66,6 +72,7 @@ inline const GameBuild kBuilds[] = {
       { 0x126E500, "5756534883ec20488d1cd24889d7488b" },
       { 0xE11BA0, "4154555756534881ecc00000008bb90c" },
       { 0x4B4180, "534883ec20488b4228488b5038448944" },
+      { 0x4AE100, "4883ec38488b4128c4c17a6f00488b48" },
       { 0xE10170, "4157415641554154555756534881ec38" },
       { 0xE112C0, "41564154555756534881ec78010000c5" },
       { 0x128ABBE, 0xE119B0 }, { 0xE119B0, "41565756534883ec384889cb4889d64c" },
@@ -73,7 +80,11 @@ inline const GameBuild kBuilds[] = {
 
       30,
       { 0xD4E440, "4157415641554154555756534881ec58" },
-      { 0x10BF3A0, "5756534883ec404989ca4189d34c89c3" } },
+      { 0x10BF3A0, "5756534883ec404989ca4189d34c89c3" },
+      { 0x10B36F0, "415641554154555756534881ec100100" }, { 0x109EEE0, "4157415641554154555756534881ecb8" },
+      { 0xFA56B0, "4157415641554154555756534881ec68" },
+
+      0x16710, { 0x11D5460, "415641554154555756534881ecd00100" }, { 0x11DBD90, "4157415641554154555756534881ec08" } },
 };
 
 inline const GameBuild* FindBuild(const char* id) {

@@ -113,7 +113,7 @@ def bag(p, at=(0, 0, 0), turned=False):
         q = put(0, 0, s * .2425); h = V(.155, .006, .0075); p.box(q, (h[2], h[1], h[0]) if turned else h, PAPER2)
 
 # ---- a piece of what runs down the chute of the truck: 1 m along z, lying in the chute's round. Many of them in a row, drawn shorter, are the stream
-def flow(p, seed):
+def flow(p, seed, col=None):
     rng = np.random.default_rng(seed); A, K = np.linspace(-.95, .95, 8), np.linspace(-.5, .5, 6); under, over = [], []
     for k, z in enumerate(K):
         s = .90 if k in (0, len(K) - 1) else rng.uniform(.95, 1.03)
@@ -121,7 +121,7 @@ def flow(p, seed):
         hi = [q.copy() for q in lo]
         for i in range(1, len(A) - 1): hi[i][1] = -.040 + rng.uniform(-.012, .040) * s
         under.append(lo); over.append(hi)
-    tone = lambda: tuple(int(np.clip(c + rng.integers(-9, 10), 0, 255)) for c in ROUGH)
+    tone = lambda: tuple(int(np.clip(c + rng.integers(-9, 10), 0, 255)) for c in col or ROUGH)
     for k in range(len(K) - 1):
         for i in range(len(A) - 1):
             for g, up in ((over, True), (under, False)):
@@ -147,3 +147,18 @@ def wet(p, n, low, col, spots, seed):
     e = 0; dark = tuple(int(c * .9) for c in col)
     for a, b in (((-.5, -.5), (.5, -.5)), ((.5, -.5), (.5, .5)), ((.5, .5), (-.5, .5)), ((-.5, .5), (-.5, -.5))):
         p.quad((a[0], e, a[1]), (b[0], e, b[1]), (b[0], -.06, b[1]), (a[0], -.06, a[1]), dark)
+
+# The same cut off along a board that stands askew: any three corners, so it can only be flat
+def corner(p, col): p.tris.append(((0, 0, 0), (0, 0, 1), (1, 0, 0), col))
+
+# ---- asphalt. Hot mix in the hopper: 1 x 1 m, 1 m high in the middle, its foot at 0
+MIX, ROADS, CRUMBS = (25, 25, 27), {'black': (33, 33, 35), 'dark': (47, 47, 49), 'gray': (61, 61, 63)}, (70, 69, 68)
+def heap(p):
+    rng = np.random.default_rng(31); n = 14; g = np.linspace(-.5, .5, n + 1); x, z = np.meshgrid(g, g, indexing='ij')
+    y = np.clip(1 - (np.abs(x) * 2) ** 2.4 * .75 - (np.abs(z) * 2) ** 2.4 * .75, .12, 1) * (1 - rng.random((n + 1, n + 1)) * .07); P = np.stack([x, y, z], 2)
+    tone = lambda: tuple(int(np.clip(c + d, 0, 255)) for d in [rng.integers(-7, 8)] for c in MIX)
+    for i in range(n):
+        for k in range(n): a, b, c, d = P[i, k], P[i, k + 1], P[i + 1, k + 1], P[i + 1, k]; p.tris += [(a, b, c, tone()), (a, c, d, tone())]
+    for e in range(n):
+        for a, b in ((P[e, 0], P[e + 1, 0]), (P[e + 1, n], P[e, n]), (P[0, e + 1], P[0, e]), (P[n, e], P[n, e + 1])):
+            a, b = np.array(a), np.array(b); p.quad(a, b, b * (1, 0, 1), a * (1, 0, 1), MIX)

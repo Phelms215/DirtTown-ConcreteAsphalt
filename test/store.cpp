@@ -90,6 +90,16 @@ int main() {
         k.now.rigs[0].load.gravel = .1;
         Book r; std::string why;
         CHECK(Read(Print(k), &r, &why) && Print(r) == Print(k) && r.stamp == "12" && Has(r.saved) == 1 && r.now.rigs[0].load.gravel == .1);
+        k.now.rigs[0].wide = 4.5; k.now.rigs[0].deep = .08; k.now.grindings = 3.25;
+        for (int x = 0; x < 9; x++) {
+            HotCell h; h.m = .07 + x * .001; h.age = 100; h.passes = 1; k.now.asphalt.hot.push_back({ { x, 4 }, h });
+            k.now.asphalt.fresh.push_back({ { x, 5 }, { x < 5 ? -61. : -600., 0, x == 8 } });
+        }
+        Haul load; load.item = "hauler_2"; load.at[0] = 5; load.m3 = 11.5; load.age = 300; k.now.hauls.push_back(load); load.back = true; k.now.hauls.push_back(load);
+        CHECK(Read(Print(k), &r, &why) && Print(r) == Print(k) && r.now.rigs[0].wide == 4.5 && r.now.rigs[0].deep == .08 && r.now.grindings == 3.25 && r.saved.grindings == 0);
+        CHECK(r.now.asphalt.hot.size() == 9 && Near(r.now.asphalt.hot[8].second.m, .078) && r.now.asphalt.hot[8].second.passes == 1 && r.now.asphalt.fresh.size() == 9 && r.saved.asphalt.hot.empty());
+        CHECK(r.now.hauls.size() == 2 && r.now.hauls[0].item == "hauler_2" && Near(r.now.hauls[0].m3, 11.5) && !r.now.hauls[0].back && r.now.hauls[1].back);
+        k.now.asphalt = {}; k.now.hauls.clear(); k.now.grindings = 0;
         CHECK(!Read("format = 2\n", &r, &why) && !Read("[[wet", &r, &why));
         const char* odd = "format = 1\n[[wet]]\nat = [1]\n[[wet]]\nat = [1, 2]\nm = [1, 2]\nage = [1]\nground = [5]\nfinish = \"00\"\n"
             "[[wet]]\nat = [1, 2]\nm = [-1, 0.1]\nage = [1]\nground = [5, 5]\nfinish = \"00\"\n[[wet]]\nat = [1, 2]\nm = [0.1]\nage = [1]\nground = [5]\nfinish = \"9\"\n"

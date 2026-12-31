@@ -1,4 +1,4 @@
-// What a truck, a paver or the towed mixer has in it, and how long it stays good there. And what the paver leaves behind it.
+// What a truck, a paver or the towed mixer has in it, and how long it stays good there.
 #pragma once
 #include "ground.h"
 
@@ -25,9 +25,4 @@ bool Cement(Drum& d);                                              // a bag. fal
 bool Mix(Drum& d, double seconds);                                 // true when a batch has just come ready
 double Runs(const Drum& d, double tipped);                         // m3 that no longer stays in when it is tipped so far, 0 to 1
 
-// The paver lays a mat behind its screed while it drives
-constexpr double MAT = 3, THICKNESS = .06;                         // m: how wide and how thick
-struct Paver { bool rolling = false; double level = 0, x = 0, z = 0; };
-double Pave(Land& land, Paver& p, double x, double z, double yaw, double left);      // the screed is here now. How much went out of the hopper
-double Paved(Land& land, const Rect& r, const int* materials, int n);      // how much of it has one of these on top, 0 to 1
 }

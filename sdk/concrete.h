@@ -5,6 +5,7 @@
 //   - set a pole or a post in concrete, and learn when it holds
 //   - see the slabs that were built: how large, how thick, how smooth, how much of it has rebar in it
 //   - pour concrete out of a machine of its own
+//   - add parts for bridges, such as beams, that a crane sets on our columns and caps, and see what stands
 //
 // Concrete & Asphalt is optional for your mod. Call ConcreteBind() from your first tick, not from DllMain, so it does not matter which mod
 // loads first. It returns null when Concrete & Asphalt is not installed, or is off because it does not know the game's version.
@@ -16,7 +17,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define CONCRETE_API 1
+#define CONCRETE_API 2
 
 enum { CONCRETE_ROUGH = 0, CONCRETE_LEVEL = 1, CONCRETE_SMOOTH = 2 };      // as it was poured, level with its boards, smoothed with a float
 
@@ -50,6 +51,28 @@ typedef struct ConcreteSlab {
 
 typedef struct ConcreteCell { double x, z; int finish; int rebar; } ConcreteCell;      // the middle of one
 
+// A kind of bridge part. It is an item of yours with one body named "thing". A crane brings one near a seat of a type it goes onto, and it is
+// set there and stands. All places are in the frame of your model
+typedef struct ConcreteSeat { double at[3]; const char* type; } ConcreteSeat;      // something else goes on here
+typedef struct ConcreteKind {
+    const char* item;    // the id of your item
+    const char* name;    // "bridge beam", for the cards
+    const char* onto;    // types of seats, with commas between: "column", "beam" or your own. "ground": level ground. "slab": hard concrete of ours
+    double foot[3];      // the middle of its underside
+    double middle[3];    // the middle of its weight: the "com" of the body
+    double eye[3];       // where a hook takes it: its [[recovery]] place
+    double half[2];      // of its underside, x and z
+    double tall, kg, damping;                                     // kg and damping as in your item
+    const ConcreteSeat* seats;
+    int seat_count;
+} ConcreteKind;
+typedef struct ConcretePart {
+    char item[48];
+    uintptr_t machine;
+    double foot[3], yaw;
+    double concrete, hard;                                        // in a column form: how full, 0 to 1. hard: 1 when it has set
+} ConcretePart;
+
 typedef struct ConcreteApi {
     int version;
 
@@ -69,6 +92,11 @@ typedef struct ConcreteApi {
     // Concrete comes down here: into a wheelbarrow, a form, or on the ground. age: how long ago it was mixed, 0 when it is fresh. Returns
     // how much was taken. In a form it runs level by itself, so pour a little at a time from one place
     double (*Pour)(uintptr_t site, double x, double z, double m3, double age);
+
+    // From version 2 on: check `version` before you use them
+    int (*AddPart)(const ConcreteKind* kind);                     // once, in your first tick. 0: refused, or its item is known already. It is copied
+    int (*Parts)(uintptr_t site, ConcretePart* out, int most);    // those that stand. Returns how many there are
+    unsigned (*PartChanges)(void);                                // goes up whenever one more stands, one comes off, or a form fills
 } ConcreteApi;
 
 typedef const ConcreteApi* (*ConcreteGetFn)(int version);

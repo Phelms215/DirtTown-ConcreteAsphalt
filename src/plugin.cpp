@@ -1,9 +1,11 @@
 // Concrete & Asphalt: forms of any shape out of boards one carries, concrete that runs level in them, is worked by hand and sets, and
 // asphalt for the roads
 #include "api.h"
+#include "asphalt.h"
 #include "clock.h"
 #include "company.h"
 #include "forms.h"
+#include "parts.h"
 #include "pieces.h"
 #include "road.h"
 #include "trucks.h"
@@ -20,6 +22,8 @@ static bool joined = false;
 static mix::State Now() {
     mix::State s;
     s.boards = forms::All(); s.site = ground.Keep(); s.rigs = trucks::Keep();
+    asphalt::Keep(&s);
+    s.parts = parts::Keep();
     return s;
 }
 static void OpenMap(uintptr_t s, const std::string& file, const std::string& save) {
@@ -29,31 +33,35 @@ static void OpenMap(uintptr_t s, const std::string& file, const std::string& sav
     forms::Open(was.boards);
     ground.Take(was.site);
     wet::Open();
+    asphalt::Open(was);
     trucks::Open(was.rigs);
+    parts::Open(was.parts);
     road::Open();
     work::Open();
 }
 static void CloseMap() {
     if (site) store.Put(Now());
+    parts::Close();
     site = 0;
     store.Close();
 }
+static unsigned Loads() { return trucks::Changes() + asphalt::Changes() + parts::Changes(); }
 static void Files(uintptr_t s) {                                   // often while something is going on, now and then while concrete only gets older
     static unsigned wrote = 0, was_ground = 0, was_trucks = 0;
     static size_t was_boards = 0;
-    if (ticks == SETTLED) { wrote = ticks; was_ground = ground.changes; was_trucks = trucks::Changes(); was_boards = forms::All().size(); }
-    const bool changed = ground.changes != was_ground || trucks::Changes() != was_trucks || forms::All().size() != was_boards;
-    const bool ages = !ground.All().empty() || trucks::Any();
+    if (ticks == SETTLED) { wrote = ticks; was_ground = ground.changes; was_trucks = Loads(); was_boards = forms::All().size(); }
+    const bool changed = ground.changes != was_ground || Loads() != was_trucks || forms::All().size() != was_boards;
+    const bool ages = !ground.All().empty() || trucks::Any() || asphalt::Any() || parts::Any();
     if ((changed && ticks - wrote >= 120) || (ages && ticks - wrote >= 1200)) {
         store.Put(Now());
-        wrote = ticks; was_ground = ground.changes; was_trucks = trucks::Changes(); was_boards = forms::All().size();
+        wrote = ticks; was_ground = ground.changes; was_trucks = Loads(); was_boards = forms::All().size();
     }
     std::string f, save, title;
     if (ticks % 15 == 0 && game::SiteFiles(s, &f, &save, &title) && store.Saved(save)) store.Mark(save, Now());
     if (ticks % 300 == 0) store.Again();
     if (const std::string trouble = store.Trouble(); !trouble.empty()) {
         ml->Log(MOD, "%s", trouble.c_str());
-        ml->Toast("Wet concrete and what is in the trucks could not be saved");
+        ml->Toast("Wet concrete, hot asphalt and what is in the trucks could not be saved");
     }
 }
 static Clock tick_clock{ "tick" }, draw_clock{ "draw" };
@@ -87,10 +95,11 @@ static void Tick(uintptr_t s) {
     ticks++;
     tick_clock.Start();
     Look();
+    parts::Early();
     if (ticks < SETTLED) return;
     if (ticks % 60 == 0) Settings();
     static constexpr struct { const char* of; void (*tick)(); } PARTS[] = {
-        { "pieces", pieces::Tick }, { "forms", forms::Tick }, { "wet", wet::Tick }, { "trucks", trucks::Tick }, { "work", work::Tick }, { "road", road::Tick } };
+        { "pieces", pieces::Tick }, { "forms", forms::Tick }, { "wet", wet::Tick }, { "parts", parts::Tick }, { "trucks", trucks::Tick }, { "asphalt", asphalt::Tick }, { "work", work::Tick }, { "road", road::Tick } };
     tick_clock.Lap("look");
     for (const auto& part : PARTS) { part.tick(); tick_clock.Lap(part.of); }
     Files(s); tick_clock.Lap("files");
@@ -101,7 +110,9 @@ static void Draw(uintptr_t s) {
     draw_clock.Start();
     forms::Draw(game::Carried(site)); draw_clock.Lap("forms");
     wet::Draw(); draw_clock.Lap("wet");
+    asphalt::Draw(); draw_clock.Lap("asphalt");
     trucks::Draw(); draw_clock.Lap("trucks");
+    parts::Draw(); draw_clock.Lap("parts");
     work::Draw(); draw_clock.Lap("work");
     draw_clock.Stop();
 }

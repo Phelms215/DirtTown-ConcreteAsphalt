@@ -42,6 +42,16 @@ bool Raise(Land& land, At a, double by, int material) {
     for (int i = 0; i < 4; i++) in[i].extra = flags[i];
     return land.Set(land.X(a), land.Z(a), in);
 }
+double Lower(Land& land, At a, double by, int material) {
+    Layer in[4];
+    float base = 0;
+    if (material < 0 || !(by > 0) || !land.Get(land.X(a), land.Z(a), in, &base)) return 0;
+    const int t = Top(in);
+    if (in[t].material != material || in[t].thick <= 0) return 0;
+    const float was = in[t].thick;
+    in[t].thick = by >= was - 1e-4 ? 0 : (float)(was - by);
+    return land.Set(land.X(a), land.Z(a), in) ? was - in[t].thick : 0;
+}
 
 double Depth(const Rect& a, const Rect& b) {
     struct Axis { double x, z; };
@@ -60,5 +70,9 @@ double Depth(const Rect& a, const Rect& b) {
 bool Covers(const Rect& r, double x, double z) {
     const double dx = x - r.x, dz = z - r.z, s = std::sin(r.yaw), c = std::cos(r.yaw);
     return std::fabs(dx * c - dz * s) <= r.half_w && std::fabs(dx * s + dz * c) <= r.half_l;
+}
+double Away(const Rect& r, double x, double z) {
+    const double dx = x - r.x, dz = z - r.z, s = std::sin(r.yaw), c = std::cos(r.yaw);
+    return std::hypot(std::max(0., std::fabs(dx * c - dz * s) - r.half_w), std::max(0., std::fabs(dx * s + dz * c) - r.half_l));
 }
 }

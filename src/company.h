@@ -17,4 +17,6 @@ void Roads(double m);                                              // metres of 
 // What a truck has in it goes along to another map
 void Keep(uintptr_t machine, double m3, double age);
 bool Kept(uintptr_t machine, double* m3, double* age);
+void KeepMix(uintptr_t machine, double m3, double age, bool back);      // hot mix or grindings in the bed of any truck. The load itself travels by itself
+bool KeptMix(uintptr_t machine, double* m3, double* age, bool* back);
 }

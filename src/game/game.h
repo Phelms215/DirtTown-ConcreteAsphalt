@@ -4,8 +4,10 @@
 //   ground.cpp    reading and changing the ground
 //   loose.cpp     things one lifts, drops and hauls
 //   machines.cpp  what stands on the site
+//   beds.cpp      what lies in the beds of trucks
 #pragma once
 #include "../../third_party/modloader/modloader.h"
+#include "../mix/bed.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -36,6 +38,10 @@ bool SetCell(uintptr_t site, double x, double z, const Layer in[4]);      // the
 size_t Cells(uintptr_t site);                                      // how many the map has
 size_t Topped(uintptr_t site, size_t from, size_t many, int material);      // of these, how many have this one on top
 int Material(uintptr_t site, const char* name);                    // its number on this map, or -1
+// Another colour for one of them, while this map is open: the three triples of its row in the game's table, where they stand as `was` says.
+// false: they are not there, and nothing was changed
+struct Colors { float color[3], shade[3], light[3]; };
+bool Tint(uintptr_t site, int material, const Colors& was, const Colors& now);
 
 // ---- loose pieces. To the game each is a rock with corners of ours, so it carries, stacks, rides in a bed and is saved with
 // no code of ours. Its half size tells one kind from another, and from real rocks.
@@ -65,4 +71,11 @@ bool Where(uintptr_t machine, double xyz[3]);
 bool Yaw(uintptr_t site, size_t i, float* yaw);
 bool Footprint(uintptr_t site, size_t i, float out[4]);            // what it covers, in its own frame: across from, to, along from, to
 bool SendBack(uintptr_t site, size_t i);                           // to the station, at no cost
+bool Make(uintptr_t site, const char* item, const double at[3], double yaw, uintptr_t* machine);      // a new one, of the player's
+
+// ---- beds. None on a version of the game where they were not found
+size_t Beds(uintptr_t site);
+uintptr_t BedOwner(uintptr_t site, size_t bed);                    // its machine, 0: none
+bool ReadBed(uintptr_t site, size_t bed, mix::Bed* out);
+bool LayBed(uintptr_t site, size_t bed, const mix::Bed& load);     // in place of what is in it. Its size must be the same
 }

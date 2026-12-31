@@ -108,8 +108,22 @@ if __name__ == '__main__':
         sheet(f'{OUT}/trailer.png', [draw([g, rest], (3.6, 2.2, 3.4), (0, .9, .8)), draw([g, rest], (-2.6, 2.2, -3.4), (0, .9, 0)), draw([g, tipped] + barrow, (3.0, 1.6, -2.6), (0, .8, -.6)), draw([g, tipped] + barrow, (6.0, 1.0, -.9), (0, .85, -.6), f=3.2)])
         sheet(f'{OUT}/trailer_near.png', [draw([g, rest], (.7, 2.2, -2.6), (0, 1.35, -.5)), draw([g, pose(35, 90)], (-2.4, 1.9, -1.6), (0, 1.2, -.2))])
         print('trailer flicker', flicker([rest])[:4])
-    for n, eyes, at in (('mixer_truck', ((8.5, 4.6, 8), (-7.5, 4.2, -12), (5.5, 2.6, -12.5), (13, 3, -2)), (0, 1.9, -2)), ('paver', ((8.5, 4.6, 8), (-7.5, 4.2, -12)), (0, 1.8, -2)), ('batch_plant', ((14, 8, 15), (-15, 7, -13)), (0, 3.6, 0))):
+    for n, eyes, at in (('mixer_truck', ((8.5, 4.6, 8), (-7.5, 4.2, -12), (5.5, 2.6, -12.5), (13, 3, -2)), (0, 1.9, -2)), ('paver', ((7, 4.2, 9), (-6.5, 3.8, -8.5), (4.5, 5.2, 9.5), (9, 2.2, -.5)), (0, 1.4, .5)), ('grinder', ((8, 4.6, 9), (-6.5, 4.2, -8.5), (10, 1.6, .5), (3.4, .8, 2.4)), (0, 1.6, 1.5)), ('batch_plant', ((14, 8, 15), (-15, 7, -13)), (0, 3.6, 0))):
         if want(n):
             F = [ground(-9, 9, -12, 9), s('conc_' + n)]
             if n == 'mixer_truck': F[1] = s('conc_mixer_truck', turn={'chute': rot((0, 1, 0), 0), 'drum': rot((0, .7, -6.1), 25)})
-            sheet(f'{OUT}/{n}.png', [draw(F, e, at) for e in eyes])
+            if n == 'paver': F.append(put(m('mix_heap'), (0, .74, 3.75), 0, (3.04, 1.25, 2.72)))
+            print(n, 'flicker', flicker(F[1:])[:4]); sheet(f'{OUT}/{n}.png', [draw(F, e, at) for e in eyes])
+    if want('pump_truck'):
+        g = ground(-9, 9, -20, 9); X = (1, 0, 0); pose = lambda slew=0, a=0, b=0, c=0: s('conc_pump_truck', turn={'turret': rot((0, 1, 0), slew), 'arm_a': rot(X, a), 'arm_b': rot(X, -b), 'arm_c': rot(X, c)})
+        t = pose(); print('pump_truck flicker', flicker([t])[:4]); out = pose(60, 40, 120, 100)
+        sheet(f'{OUT}/pump_truck.png', [draw([g, t], e, at) for e, at in (((8.5, 4.6, 8), (0, 1.9, -1.5)), ((-7.5, 4.2, -12), (0, 1.9, -2)), ((3.6, 2.6, -10.5), (0, 1.2, -6)), ((13, 3, -2), (0, 2, -1.5)))])
+        sheet(f'{OUT}/pump_out.png', [draw([g, out], e, at) for e, at in (((16, 6, 14), (-3, 4, -2)), ((-16, 5, 10), (-5, 4, -2)), ((3, 4.5, -6), (-1, 3.4, -1)), ((-10, 9, -8), (-6, 7, -3)))])
+        two('remote', [m('remote')], (.4, .4, -.5), (-.3, .3, .5), (0, .02, 0))
+    if want('bridge'):
+        g = ground(-9, 9, -6, 6); up = [s('conc_footing')] + [put(s('conc_column'), (0, .45 + 2.5 * i, 0)) for i in (0, 1)] + [put(s('conc_cap'), (0, 5.45, 0))]
+        one = [put(s(n), (x, 0, 0)) for n, x in (('conc_footing', -2.6), ('conc_column', -4.6), ('conc_cap', 3.4), ('conc_column_form', -6.2))]; print('bridge flicker', flicker(up)[:3], [n for n in ('conc_footing', 'conc_column', 'conc_cap', 'conc_column_form') if flicker([s(n)])])
+        sheet(f'{OUT}/bridge.png', [draw([g] + up + one, (5, 4.5, 11), (-1, 2.4, 0)), draw([g] + up + one, (-9, 6.5, -7), (-1.5, 2.2, 0)), draw([g] + one, (-7.4, 4.4, 2.6), (-5.6, 1.6, 0)), draw([g] + one, (4.4, 2.4, 3.4), (3.4, .5, 0))])
+    if want('asphalt'):
+        g = ground(-3, 9, -3, 3); F = [put(m(k), (i * 1.6, .06, 0), 0, (1.5, 1, 3)) for i, k in enumerate(('mix_hot', 'road_black', 'road_dark', 'road_gray', 'lump_black'))]
+        two('asphalt', [g] + F, (6.2, 3.4, 4.6), (-.8, 2.2, -4.4), (3, 0, 0))

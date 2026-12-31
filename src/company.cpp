@@ -17,7 +17,7 @@ void Join() {
     if (!economy) return;
     const EconomyItem items[] = {
         { CONCRETE, "Concrete, m3", "Filled into the mixer truck at a batch plant.", nullptr, "mix", 160 },
-        { ASPHALT, "Hot asphalt, m3", "Filled into the paver at a batch plant.", nullptr, "mix", 220 } };
+        { ASPHALT, "Hot asphalt, m3", "Loaded into any dump truck, or into the paver, at a batch plant.", nullptr, "mix", 220 } };
     for (EconomyItem i : items) {
         if (economy->Price(i.id) >= 0) i.price = -1;               // a file of prices, or the player's own, goes before ours
         economy->Item(&i);
@@ -51,5 +51,17 @@ bool Kept(uintptr_t machine, double* m3, double* age) {
     char s[64] = "";
     const uint32_t tag = economy ? economy->Tag(machine) : 0;
     return tag && economy->Note(tag, "concrete", s, sizeof s) && sscanf_s(s, "%lf %lf", m3, age) == 2;
+}
+void KeepMix(uintptr_t machine, double m3, double age, bool back) {
+    const uint32_t tag = economy ? economy->Tag(machine) : 0;
+    if (tag) economy->SetNote(tag, "hot_mix", m3 > 0 ? host::Says("%.4f %.0f %d", m3, age, back).c_str() : "");
+}
+bool KeptMix(uintptr_t machine, double* m3, double* age, bool* back) {
+    char s[64] = "";
+    int b = 0;
+    const uint32_t tag = economy ? economy->Tag(machine) : 0;
+    const bool ok = tag && economy->Note(tag, "hot_mix", s, sizeof s) && sscanf_s(s, "%lf %lf %d", m3, age, &b) == 3;
+    *back = b != 0;
+    return ok;
 }
 }

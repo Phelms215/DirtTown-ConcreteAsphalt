@@ -9,16 +9,16 @@ using namespace host;
 namespace forms {
 static std::vector<mix::Board> all;
 static std::vector<double> lows;                                   // of the ground under each
-static int turn = 0, side = 0;                                     // turn: by the player's key, from the side that is toward them
-static bool turned = false;
+static int side = 0;                                               // the one that is toward the player
+static work::Turner turner;
 static struct { mix::Spot spot; bool ok = false; unsigned at = 0; } ghost;      // the picture of where it will stand
 static int fits = -1, cut = -1, nothing = -1;
 
 const std::vector<mix::Board>& All() { return all; }
-static bool Same(const mix::Board& a, const mix::Board& b) { return a.size == b.size && a.side == b.side && a.line == b.line && a.from == b.from; }
+using mix::Same;
 static double Low(const mix::Board& b) {
     double low = b.top - mix::Height(b);
-    for (int i = 0; i < mix::Cells(b); i++) for (const mix::At a : { mix::Brace(b, i), mix::Face(b, i) })
+    for (int i = 0; i < mix::Cells(b); i++) for (const mix::At a : { mix::Brace(b, i, land.cell), mix::Face(b, i, land.cell) })
         if (const double h = mix::High(land, a); std::isfinite(h)) low = std::min(low, h);
     return std::max(low, b.top - mix::Height(b) * 1.4);
 }
@@ -29,7 +29,7 @@ static void Now(std::vector<mix::Board> standing) {
     ground.Boards(all);
 }
 void Open(const std::vector<mix::Board>& saved) {
-    ghost = {}; turn = 0; turned = false;
+    ghost = {}; turner = {};
     fits = Model("stake_fits.mesh"); cut = Model("stake_cut.mesh"); nothing = Model("nothing.mesh");
     Now(saved);
 }
@@ -39,6 +39,11 @@ static bool Stands(size_t rock, mix::Board* b) {
     int size, cuts;
     Pose p;
     if (!pieces::Variant(rock, &size, &cuts) || !game::RockAt(site, rock, &p) || p.y[1] < .95f) return false;
+    for (const mix::Board& o : all) if (o.askew && mix::FromBody(size, cuts, p.at[0], p.at[2], std::atan2(p.z[0], p.z[2]), o, land.cell)) {
+        *b = o;
+        b->top = p.at[1] + mix::Height(o) / 2;
+        return true;
+    }
     return mix::FromBody(size, cuts, p.at[0], p.at[1], p.at[2], std::atan2(p.z[0], p.z[2]), land.cell, b);
 }
 // Its stakes hold it: pushed a little out of its place it still counts, and goes back there as soon as nothing is in the way
@@ -53,7 +58,7 @@ static bool Shifted(size_t rock, const mix::Board& b) {
 }
 static double High(const mix::Board& b) {                          // what it rests on
     double high = -1e9;
-    for (int i = 0; i < mix::Cells(b); i++) if (const double h = mix::High(land, mix::Brace(b, i)); std::isfinite(h)) high = std::max(high, h);
+    for (int i = 0; i < mix::Cells(b); i++) if (const double h = mix::High(land, mix::Brace(b, i, land.cell)); std::isfinite(h)) high = std::max(high, h);
     return high;
 }
 static void Back(size_t rock, const mix::Board& b) {
@@ -66,7 +71,7 @@ static void Back(size_t rock, const mix::Board& b) {
     double x, z;
     mix::Middle(b, land.cell, &x, &z);
     const double at[3] = { x, b.top - mix::Height(b), z };
-    pieces::Put(b.size, at, b.side * mix::PI / 2);
+    pieces::Put(b.size, at, mix::Yaw(b));
 }
 // One that a machine knocked over and that has come to rest is an ordinary board again: light, flat, and it can be picked up
 static bool Fallen(size_t rock) {
@@ -186,24 +191,25 @@ static std::string InWay(const mix::Board& b, double low, int but, bool sure) { 
     }
     return "";
 }
-static int Toward() {                                              // the braces are on the player's side. It holds on to what it was while two are as good
-    constexpr double X[4] = { 1, 0, -1, 0 }, Z[4] = { 0, -1, 0, 1 };
-    const auto fits_ = [&](int s) { return -ahead[0] * X[s] - ahead[1] * Z[s] + (s == side ? .15 : 0); };
+static double Toward(double square) {                              // the braces are on the player's side. It holds on to what it was while two are as good
+    const auto fits_ = [&](int k) { const double yaw = square + k * mix::PI / 2; return -ahead[0] * std::cos(yaw) + ahead[1] * std::sin(yaw) + (k == side ? .15 : 0); };
     int best = side;
-    for (int s = 0; s < 4; s++) if (fits_(s) > fits_(best)) best = s;
-    return side = best;
+    for (int k = 0; k < 4; k++) if (fits_(k) > fits_(best)) best = k;
+    side = best;
+    return square + side * mix::PI / 2;
 }
 void Held(int size, HandHeld* h) {
     const bool open = company::WindowOpen();
-    if (h->smooth_held && !turned && !open) turn++;
-    turned = h->smooth_held != 0;
-    double x, z;
+    double x, z, bx, bz;
     Aim(3, &x, &z);
-    ghost.spot = mix::Stand(land, all, size, (Toward() + turn) & 3, x, z);
+    const double square = turner.Square(work::Lies(x, z, &bx, &bz));
+    turner.Step(h->smooth_held && !open, Toward(square));
+    ghost.spot = turner.set || square != 0 ? mix::StandAt(land, all, size, turner.yaw, x, z) : mix::Stand(land, all, size, side, x, z);
+    const int degrees = ((int)std::lround(mix::Yaw(ghost.spot.board) * 180 / mix::PI) % 360 + 360) % 360;
     std::string why = ghost.spot.why;
     if (why.empty()) why = InWay(ghost.spot.board, ghost.spot.low, -1, h->work_pressed != 0);
     ghost.ok = why.empty(); ghost.at = ticks;
-    Card(pieces::Title(size).c_str(), ghost.ok ? "Look where it is to stand" : why, ghost.ok ? "Stand it there" : nullptr, "Turn it");
+    Card(pieces::Title(size).c_str(), !ghost.ok ? why : turner.set || square != 0 ? Says("Turned to %d degrees. Look where it is to stand", degrees) : "Look where it is to stand", ghost.ok ? "Stand it there" : nullptr, "Turn it. Hold to turn it slowly");
     if (!h->work_pressed || open || !work::Ready()) return;
     if (!ghost.ok) { ml->Toast(why.c_str()); return; }
     std::vector<mix::Board> now = all;
@@ -237,9 +243,12 @@ static int Near(double* off) {                                     // the board 
 }
 static std::string State(const mix::Board& b) {                    // of the form it belongs to
     const mix::Form* f = nullptr;
-    for (int i = 0; i < mix::Cells(b) && !f; i++) f = ground.FormAt(mix::Face(b, i));
-    for (int i = 0; i < mix::Cells(b) && !f; i++) f = ground.FormAt(mix::Brace(b, i));
-    const mix::At mid = mix::Face(b, mix::Cells(b) / 2);
+    for (int i = 0; i < mix::Cells(b) && !f; i++) f = ground.FormAt(mix::Face(b, i, land.cell));
+    for (int i = 0; i < mix::Cells(b) && !f; i++) f = ground.FormAt(mix::Brace(b, i, land.cell));
+    double x, z;
+    mix::Middle(b, land.cell, &x, &z);                             // a cell that has all of its concrete, also beside a board that stands askew
+    const double in = land.cell * (b.askew ? 1.3 : .5), yaw = mix::Yaw(b);
+    const mix::At mid = land.Cell(x - std::cos(yaw) * in + std::sin(yaw) * .1, z + std::sin(yaw) * in + std::cos(yaw) * .1);
     const bool hard_there = land.concrete >= 0 && mix::On(land, mid) == land.concrete;
     double age = 0;
     if (!f && hard_there && mix::High(land, mid) > b.top - .04) return "The slab is hard. The boards can go";
@@ -267,7 +276,7 @@ bool Empty(bool can_press) {
             double x, z;
             mix::Middle(b, land.cell, &x, &z);
             const double at[3] = { x, b.top - mix::Height(b), z };
-            pieces::Put(b.size, at, b.side * mix::PI / 2);
+            pieces::Put(b.size, at, mix::Yaw(b));
         }
         std::vector<mix::Board> now = all;
         now.erase(now.begin() + i);
@@ -283,7 +292,7 @@ static void Cage(const mix::Spot& s, int model) {                  // the edges 
     const mix::Board& b = s.board;
     double x, z;
     mix::Middle(b, land.cell, &x, &z);
-    const double yaw = b.side * mix::PI / 2, ox = std::cos(yaw), oz = -std::sin(yaw), ax = std::sin(yaw), az = std::cos(yaw);
+    const double yaw = mix::Yaw(b), ox = std::cos(yaw), oz = -std::sin(yaw), ax = std::sin(yaw), az = std::cos(yaw);
     const double half = mix::Cells(b) * land.cell / 2, wide = mix::Wide(b.size), base = std::max(s.high, b.top - mix::Height(b)) + .01;
     const auto at = [&](double along, double out, double y, double p[3]) { p[0] = x + ax * along + ox * out; p[1] = y; p[2] = z + az * along + oz * out; };
     double p[2][3][3];
@@ -305,7 +314,7 @@ void Draw(int in_arms) {
             const double tall = mix::Height(*was), low = std::min(lows[(size_t)(was - all.begin())], was->top - tall);
             double x, z;
             mix::Middle(*was, land.cell, &x, &z);
-            Pose q = Upright(x, low, z, was->side * mix::PI / 2);
+            Pose q = Upright(x, low, z, mix::Yaw(*was));
             q.y[1] = (float)((was->top - low) / tall);
             pieces::DrawForm(size, q);
             continue;

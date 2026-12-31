@@ -99,4 +99,28 @@ int Material(uintptr_t site, const char* name) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return -1;
 }
+bool Tint(uintptr_t site, int material, const Colors& was, const Colors& now) {
+    if (!B || material < 0) return false;
+    __try {
+        if ((uint64_t)material >= At<uint64_t>(site + B->materials + 8)) return false;
+        const uintptr_t row = At<uintptr_t>(site + B->materials) + (size_t)material * MATERIAL;
+        const float *from = was.color, *to = now.color;            // nine numbers: three triples, wherever they stand in the row
+        size_t at[3] = {};
+        for (int k = 0; k < 3; k++) {
+            int found = 0;
+            for (size_t o = 0; o + 12 <= MATERIAL; o += 4) {
+                bool same = true, done = true;                     // done: it has our color since we were on this map before
+                for (int i = 0; i < 3; i++) {
+                    const float v = At<float>(row + o + (size_t)i * 4);
+                    same = same && std::fabs(v - from[k * 3 + i]) < 1e-4f;
+                    done = done && std::fabs(v - to[k * 3 + i]) < 1e-4f;
+                }
+                if (same || done) { at[k] = o; found++; }
+            }
+            if (found != 1) return false;
+        }
+        for (int k = 0; k < 3; k++) memcpy((void*)(row + at[k]), to + k * 3, 12);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 }

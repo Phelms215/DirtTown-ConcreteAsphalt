@@ -24,11 +24,12 @@ Stands Pole(Land& land, const Site& site, double x, double z, double radius, dou
 Figures Of(const Slab& s, double cell) {
     Figures f;
     if (s.cells.empty()) return f;
-    const double n = (double)s.cells.size();
+    double n = 0;
+    for (const SlabCell& c : s.cells) n += c.part;
     At lo = s.cells[0].at, hi = lo;
     for (const SlabCell& c : s.cells) {
         lo = { std::min(lo.x, c.at.x), std::min(lo.z, c.at.z) }; hi = { std::max(hi.x, c.at.x), std::max(hi.z, c.at.z) };
-        f.smooth += c.finish == SMOOTH ? 1 / n : 0; f.reinforced += c.bar ? 1 / n : 0;
+        f.smooth += c.finish == SMOOTH ? c.part / n : 0; f.reinforced += c.bar ? c.part / n : 0;
     }
     f.m2 = n * cell * cell; f.thick = s.Thick(cell);
     f.from[0] = lo.x * cell; f.from[1] = lo.z * cell; f.to[0] = (hi.x + 1) * cell; f.to[1] = (hi.z + 1) * cell;

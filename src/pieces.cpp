@@ -3,6 +3,7 @@
 #include "forms.h"
 #include "mix/data.h"
 #include "mix/file.h"
+#include "parts.h"
 #include "work.h"
 #include <algorithm>
 #include <cmath>
@@ -35,26 +36,27 @@ static HandHalf Half(int kind, int nth) {
         { { .0613f, .0613f, .5013f }, { .0713f, .0713f, .5037f }, { .0817f, .0817f, .5113f } },
         { { .1757f, .0617f, .2513f }, { .1777f, .0817f, .2533f }, { .1797f, .0957f, .2717f } },
         { { .1063f, .0531f, .7167f }, { .1157f, .0627f, .7253f }, { .1213f, .0757f, .8017f } },
-        { { .0507f, .0507f, .9013f }, { .0557f, .0557f, .9213f }, { .0657f, .0657f, .9907f } } };
+        { { .0507f, .0507f, .9013f }, { .0557f, .0557f, .9213f }, { .0657f, .0657f, .9907f } },
+        { { .1873f, .0887f, .1067f }, { .1893f, .0967f, .1097f }, { .1937f, .1033f, .1153f } } };
     return OTHERS[kind - mix::SIZE_COUNT][nth];
 }
 static game::Half Size(int kind, int nth) { const HandHalf h = Half(kind, nth); return { h.x, h.y, h.z }; }
 static void Real(int kind, float out[3]) {                         // of the model
-    static const float OTHERS[][3] = { { .0102f, .0102f, 1 }, { .0102f, .0102f, .5f }, { .175f, .06f, .25f }, { .30f, .09f, .94f }, { .022f, .049f, 1 } };
+    static const float OTHERS[][3] = { { .0102f, .0102f, 1 }, { .0102f, .0102f, .5f }, { .175f, .06f, .25f }, { .30f, .09f, .94f }, { .022f, .049f, 1 }, { .175f, .055f, .10f } };
     if (kind >= mix::SIZE_COUNT) { memcpy(out, OTHERS[kind - mix::SIZE_COUNT], 3 * sizeof(float)); return; }
     out[0] = (float)mix::SIZES[kind].high / 200; out[1] = (float)mix::Thick(kind) / 2; out[2] = (float)mix::SIZES[kind].lng / 200;
 }
 static float Kg(int kind) {
     if (kind < mix::SIZE_COUNT) return (float)mix::SIZES[kind].lng / 100 * (mix::SIZES[kind].high == 60 ? 5.7f : (float)mix::SIZES[kind].high * .2f);
-    static const float OTHERS[] = { 3.2f, 1.6f, 25, 4, 7 };
+    static const float OTHERS[] = { 3.2f, 1.6f, 25, 4, 7, 3 };
     return OTHERS[kind - mix::SIZE_COUNT];
 }
 static std::string Id(int kind) {
-    static const char* const OTHERS[] = { "rebar_200", "rebar_100", "cement_bag", "float", "screed" };
+    static const char* const OTHERS[] = { "rebar_200", "rebar_100", "cement_bag", "float", "screed", "remote" };
     return kind < mix::SIZE_COUNT ? Says("board_%d_%d", mix::SIZES[kind].high, mix::SIZES[kind].lng) : OTHERS[kind - mix::SIZE_COUNT];
 }
 std::string Title(int kind) {
-    static const char* const OTHERS[] = { "Rebar, 2 m", "Rebar, 1 m", "Cement, 25 kg", "Float", "Screed" };
+    static const char* const OTHERS[] = { "Rebar, 2 m", "Rebar, 1 m", "Cement, 25 kg", "Float", "Screed", "Pump remote" };
     if (kind >= mix::SIZE_COUNT) return OTHERS[kind - mix::SIZE_COUNT];
     const mix::Size s = mix::SIZES[kind];
     return Says("%s, %d cm high, %g m", s.high == 60 ? "Plywood" : "Form board", s.high, s.lng / 100.);
@@ -117,9 +119,21 @@ static void ReadFigures() {
     Three(d.One("float"), "blade", figures.blade);
     Three(d.One("screed"), "grip", figures.grip);
     if (const mix::Table* t = d.One("paver")) figures.screed = t->Number("screed");
+    Three(d.One("paver"), "hopper", figures.hopper);
+    Three(d.One("paver"), "heap", figures.heap);
+    Three(d.One("grinder"), "belt", figures.belt);
+    Three(d.One("grinder"), "post", figures.belt_post);
+    if (const mix::Table* t = d.One("grinder")) figures.drum = t->Number("drum");
     if (const mix::Table* t = d.One("trailer")) figures.trailer_empty = std::max(1., t->Number("pours_deg", 70));
     if (const mix::Table* t = d.One("float")) figures.pitch = t->Number("pitch_deg", 35);
     if (const mix::Table* t = d.One("screed")) figures.sole = t->Number("sole", -.045);
+    const auto two = [](const mix::Table* t, const char* key, double out[2]) { if (const std::vector<double> v = t->Numbers(key); v.size() == 2) std::copy(v.begin(), v.end(), out); };
+    if (const mix::Table* t = d.One("pump")) {
+        two(t, "pivot", figures.boom.pivot); Three(t, "arm", figures.boom.arm); figures.boom.step = t->Number("step", .21);
+        Three(t, "tip", figures.pump_tip); Three(t, "hopper", figures.pump_hopper); Three(t, "remote", figures.pump_remote);
+        two(t, "foot", figures.pump_foot); two(t, "foot_z", figures.pump_foot_z); two(t, "lean", figures.pump_lean);
+    }
+    parts::Know(d);
     for (const mix::Table* t : d.All("pile")) {
         Pile p;
         const std::string what = t->Text("board");

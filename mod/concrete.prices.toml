@@ -3,7 +3,9 @@
 conc_mixer_truck = 145000
 conc_mixer_trailer = 8500
 conc_paver = 210000
+conc_grinder = 260000
 conc_batch_plant = 180000
+conc_pump_truck = 320000
 
 [goods]                          # paid for once
 conc_boards_15cm = 210
@@ -13,6 +15,10 @@ conc_rebar = 130
 conc_cement = 190
 conc_float = 95
 conc_screed = 120
+conc_footing = 1400
+conc_column = 1900
+conc_cap = 3200
+conc_column_form = 2600
 
 [mix]                            # per m3. This mod charges for them itself, when a truck is filled
 ready_mix = 160
@@ -22,6 +28,7 @@ hot_mix = 220
 conc_mixer_truck = "Concrete mixer truck"
 conc_mixer_trailer = "Towed concrete mixer"
 conc_paver = "Asphalt paver"
+conc_grinder = "Asphalt grinder"
 conc_batch_plant = "Batch plant"
 conc_boards_15cm = "Form boards, 15 cm high"
 conc_boards_30cm = "Form boards, 30 cm high"
@@ -30,14 +37,20 @@ conc_rebar = "Rebar, 36 bars"
 conc_cement = "Cement, 16 bags"
 conc_float = "Concrete float"
 conc_screed = "Screed, 2 m"
+conc_pump_truck = "Concrete pump truck"
+conc_footing = "Bridge footing"
+conc_column = "Bridge column, 2.5 m"
+conc_cap = "Bridge cap, 3.6 m"
+conc_column_form = "Column form, 2.5 m"
 ready_mix = "Concrete, m3"
 hot_mix = "Hot asphalt, m3"
 
 [about]
 conc_mixer_truck = "Fetches 7 m3 of concrete from a batch plant and pours it down its chute."
 conc_mixer_trailer = "Mixes small loads on site from gravel and bags of cement. Tip it into a wheelbarrow or straight over a form."
-conc_paver = "Lays hot asphalt three metres wide as it drives."
-conc_batch_plant = "Fills mixer trucks with concrete and pavers with hot asphalt."
+conc_paver = "A dump truck tips into its hopper, and it lays the asphalt behind it, 2.5 to 5 m wide and 4 to 15 cm deep. Roll it while it is hot."
+conc_grinder = "Takes the top off an old road, up to 20 cm deep, and throws it into a truck."
+conc_batch_plant = "Fills mixer trucks with concrete, and dump trucks and pavers with hot asphalt. Takes grindings back."
 conc_boards_15cm = "20 boards of half a metre to three metres, with braces. For slabs, walks and curbs."
 conc_boards_30cm = "20 boards of half a metre to three metres, with braces. For thick pads, footings and sloping ground."
 conc_plywood_60cm = "8 sheets of one and two metres, with braces. For deep footings and low walls."
@@ -45,10 +58,21 @@ conc_rebar = "24 bars of two metres and 12 of one metre. Lay them in the form be
 conc_cement = "For the towed mixer. Four bags make one load."
 conc_float = "Smooths fresh concrete once it has stiffened a little."
 conc_screed = "Draws fresh concrete level with the top of the form."
+conc_pump_truck = "Back a mixer truck up to its hopper, and it pumps the concrete through its boom to where the chute cannot reach, up to 18 m away. Works from the cab or with the remote control."
+conc_footing = "1.6 by 1.6 m, 2.8 t. Set it on level ground with a crane. A column goes on it."
+conc_column = "Precast, 2.4 t. A crane sets it on a footing, on a slab or on another column."
+conc_cap = "Precast, 3.9 t. Goes on top of a column, and is what the beams of a bridge will lie on."
+conc_column_form = "Set it on a footing with a crane and pump it full, 1.6 m3. Take it off when the concrete is hard, and a column stands there. Use it again and again."
 
 [needs]
 conc_mixer_truck = "a batch plant to fill it"
 conc_mixer_trailer = "a truck to tow it, cement and gravel"
-conc_paver = "a batch plant to fill it"
+conc_paver = "a batch plant, a dump truck and a roller"
+conc_grinder = "a dump truck"
 conc_float = "forms and concrete"
 conc_screed = "forms and concrete"
+conc_pump_truck = "a mixer truck to feed it"
+conc_footing = "a crane"
+conc_column = "a crane, and a footing or a slab"
+conc_cap = "a crane and a column"
+conc_column_form = "a crane, a footing and a pump truck"

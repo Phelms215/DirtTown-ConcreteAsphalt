@@ -1,4 +1,4 @@
-// 40 x 40 m of ground to try things on, and forms to put on it
+// 40 x 40 m of ground, or more, to try things on, and forms to put on it
 #pragma once
 #include "../src/mix/site.h"
 #include "check.h"
@@ -6,10 +6,13 @@
 #include <map>
 #include <vector>
 using namespace mix;
+#ifndef FIELD_HALF
+#define FIELD_HALF 80                                              // cells
+#endif
 
 struct Field : Land {
     struct Cell_ { float base; Layer in[4]; };
-    static constexpr int HALF = 80;
+    static constexpr int HALF = FIELD_HALF;
     std::vector<Cell_> cells;
     double (*shape)(double, double);
     Field(double (*shape)(double, double) = nullptr) : cells(4 * HALF * HALF), shape(shape) {

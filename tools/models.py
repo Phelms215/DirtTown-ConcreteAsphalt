@@ -4,7 +4,7 @@ that folder's name. Metres, +x left, +y up, +z forward."""
 import os, sys
 import numpy as np
 from meshkit import Part, write_mesh
-import boards, machines, sounds
+import boards, bridge, machines, paving, pumper, sounds
 from boards import BLACK, DARK, WOOD, WOOD2, PANEL, PLANK
 STRAP, PALLET = (60, 62, 66), (178, 140, 92)
 STAKES = {'cut': (225, 50, 35), 'fill': (50, 120, 240), 'fits': (70, 210, 90), 'edge': (60, 220, 255)}
@@ -97,7 +97,9 @@ def figures():
     v = lambda a: '[' + ', '.join('%.4g' % (x + 0) for x in a) + ']'; m = machines
     t = '# Written by tools/models.py: change it there. Metres in the frame of the item or the model: +x left, +y up, +z forward.\n\n'
     t += '[mixer]                       # the truck. The lip is on the body "chute", the drum turns by "drum_ram"\nlip = %s\npost = %s                      # what the chute swings about; the stream begins there\n\n' % (v(m.LIP), v(m.POST))
-    t += '[paver]\nscreed = %g\n\n' % m.SCREED
+    t += '[paver]                       # where it lays; the middle of the floor of its hopper, and half of what lies in it when it is full, by its height\nscreed = %g\nhopper = %s\nheap = %s\n\n' % (paving.SCREED, v(paving.HOPPER), v(paving.HEAP))
+    t += '[grinder]                     # the middle of its drum; on the body "belt" its foot and where it throws off\ndrum = %g\npost = %s\nbelt = %s\n\n' % (paving.DRUM, v(paving.POST), v(paving.BELT_END))
+    t += pumper.figures()
     t += '[trailer]                     # both points are on the body "cradle", as it stands at rest. At drum_tip = pours_deg the drum is empty\nlip = %s\nmouth = %s\npours_deg = %d\n\n' % (v(m.SPOUT), v(m.MOUTH), m.REST + m.TIP_)
     t += '[board]                       # how thick a flat one is\nplank = %g\nplywood = %g\n\n' % (PLANK, PANEL)
     t += '[float]                       # held with its grip up by pitch_deg its blade lies flat; blade is the middle of the sole\nblade = %s\npitch_deg = %d\nhalf = [0.30, 0.09, 0.94]\n\n' % (v(boards.BLADE), boards.PITCH)
@@ -108,7 +110,7 @@ def figures():
         wide, layers = PILES[h]; all_ = [l for row in layers for l in row] * wide
         out += [(name, '%dx%d' % (h, l), all_.count(l)) for l in sorted(set(all_), reverse=True)]
     out += [('conc_rebar', 'rebar_%d' % l, n) for l, n in BARS.items()] + [('conc_cement', 'cement_bag', BAGS), ('conc_float', 'float', 1), ('conc_screed', 'screed', 1)]
-    return t + ''.join('\n[[pile]]\nitem = "%s"\nboard = "%s"\ncount = %d\n' % o for o in out)
+    return t + bridge.figures() + ''.join('\n[[pile]]\nitem = "%s"\nboard = "%s"\ncount = %d\n' % o for o in out)
 
 def main(models, store):
     for d in (models, store): os.makedirs(d, exist_ok=True)
@@ -119,8 +121,14 @@ def main(models, store):
     for l in (100, 200): save(models, f'rebar_{l}', boards.rebar, l)
     save(models, 'wet_rough', boards.wet, 12, .018, boards.ROUGH, 7, 5); save(models, 'wet_stiff', boards.wet, 6, .006, boards.STIFF, 3, 8); save(models, 'wet_smooth', boards.wet, 1, 0, boards.SMOOTH, 0, 1)
     save(models, 'hard_rough', boards.wet, 12, .010, boards.HARD, 4, 6); save(models, 'hard_smooth', boards.wet, 1, 0, boards.HARD, 0, 1)
+    for name, col in (('rough', boards.ROUGH), ('stiff', boards.STIFF), ('smooth', boards.SMOOTH), ('hard', boards.HARD)): save(models, 'tri_' + name, boards.corner, col)
     save(models, 'hard_side', lambda p: p.box((0, -.5, 0), (.5, .5, .5), boards.HARD))
+    save(models, 'hose', pumper.hose); save(models, 'remote', pumper.remote)
     for i in (0, 1): save(models, f'flow_{i}', boards.flow, 21 + i)
+    save(models, 'mix_hot', boards.wet, 12, .022, boards.MIX, 9, 41); save(models, 'mix_heap', boards.heap)
+    for name, col in boards.ROADS.items(): save(models, 'road_' + name, boards.wet, 12, 0, col, 4, 42)
+    for name in ('black', 'dark'): save(models, 'lump_' + name, boards.wet, 12, .016, boards.ROADS[name], 9, 43)
+    for i in (0, 1): save(models, f'crumbs_{i}', boards.flow, 51 + i, boards.CRUMBS)
     save(models, 'nothing', lambda p: p.box((0, 0, 0), (.0005,) * 3, DARK))
     for name, col in STAKES.items(): save(models, 'stake_' + name, lambda p: p.box((0, 0, 0), (.5, .5, .5), col))
     with open(os.path.join(models, 'figures.toml'), 'w') as f: f.write(figures())
@@ -142,8 +150,9 @@ def main(models, store):
     lying = lambda shape, up: lambda p: (shape(p), p.tris.__setitem__(slice(None), [(*(tuple(np.add(q, (0, up, 0))) for q in t[:3]), *t[3:]) for t in p.tris]))[0]
     item('conc_float', 'Concrete Float', lying(boards.float_, .10), 5, solid=[((.29, .05, .09), (0, .07, .82)), ((.03, .05, .85), (0, .08, -.08))], middle=(0, .08, .2), inertia=(.15, .1, .8), eye=(.03, .12, 0))
     item('conc_screed', 'Screed, 2 m', lying(boards.screed, -boards.SOLE), 7, solid=[((.05, .09, 1.0), (0, .09, 0))], middle=(0, .05, 0), inertia=(.05, .08, 1.0), eye=(.02, .19, 0))
-    machines.mixer(store); machines.trailer(store); machines.paver(store); ids.extend(('conc_mixer_truck', 'conc_mixer_trailer', 'conc_paver'))
+    machines.mixer(store); machines.trailer(store); pumper.pump(store); paving.paver(store); paving.grinder(store); ids.extend(('conc_mixer_truck', 'conc_mixer_trailer', 'conc_pump_truck', 'conc_paver', 'conc_grinder'))
     item('conc_batch_plant', 'Batch Plant, concrete and asphalt', machines.plant, 24000, solid='given', middle=(0, 2.2, 0), inertia=(7, 4, 3), eye=(2.9, 4.9, 0))
+    bridge.items(item)
     sounds.make(store)
     with open(os.path.join(store, 'mod.toml'), 'w') as f: f.write(MOD.format(id=os.path.basename(os.path.abspath(store))) + ''.join(f'\n[[item]]\nid = "{n}"\nfile = "{n}.toml"\n' for n in ids))
 

@@ -11,7 +11,7 @@ Boards, tools, rebar and bags are never vehicles. No menus of "press here, then 
 
 ## Boards: a form of any size and shape
 - Sizes: plank 15 cm high, 0.5 / 1 / 2 / 3 m long; wide plank 30 cm high, 1 / 2 / 3 m; plywood 60 cm high, 1 / 2 m. Bought as piles. All lengths are whole ground cells (0.25 m).
-- In the arms a board is a flat loose piece. A see-through picture shows where it will stand: on the lines between ground cells, square to them, its end meeting the end of a board near it, its top level with that one. E stands it there, R turns it. The braces are on the side of the player; R goes round all four ways.
+- In the arms a board is a flat loose piece. A see-through picture shows where it will stand: on the lines between ground cells, square to them, its end meeting the end of a board near it, its top level with that one. E stands it there. The braces are on the side of the player. R tapped is a quarter turn, R held turns it slowly to any angle; from then on it keeps that direction. A board askew cuts the cells it goes through: a cell belongs to the side its middle is on, and the slab's edge is drawn and laid straight along the board.
 - With empty hands at a standing board, E takes it down again: a flat board in the arms. Not while wet concrete leans on it.
 - Refused, with the reason: ground under the board out of level by more than half of its height; something in the way (say what).
 - Forms are not objects. `mix::Region` floods from the point where concrete lands, over ground cells, and may not cross a line where a board stands, nor climb ground higher than the lowest board's top. Closed: it is a form of whatever shape. Not closed within 60 m: it is open ground.
@@ -28,7 +28,21 @@ Boards, tools, rebar and bags are never vehicles. No menus of "press here, then 
 ## Where it comes from
 - Mixer truck (7 m3) and batch plant: from `core`, through the machine link. Pours into forms, wheelbarrows (Hand Tools `Spill`), and on the ground.
 - Towed mixer (350 L): the old model on the game's new hitch (`[tow_eye]`, as `infra_wire_trailer`). Cement bags are loose pieces; gravel goes in with the shovel; the drum turns; it is tipped by hand (a ram with `pump = "hand"`).
-- Asphalt: the paver we have stays as a stand-in, through the machine link, until there is a good one made by somebody else. No more work goes into it. Roads count by what lies on the ground, so it does not matter who laid it.
+
+- Pump truck: `mix::Pump` decides what the levers may do (no arm before the legs stand, nothing into the truck, the cab or the ground) and folds it up. `trucks.cpp` drives the rams with that. The hose is not a body: the mod draws it, and its end is where the concrete comes out. Its hopper is filled by a mixer truck whose chute hangs over it, by itself, because nobody can sit in both.
+
+## Parts of a bridge
+- What there is, is data (`tools/bridge.py` writes `[[part]]` and `[[part_seat]]` into `figures.toml`; other mods say `AddPart`). A part goes onto a type of seat and has seats of its own. A beam is one more row with `onto = ["beam"]`, a deck one more after that.
+- They are machine items without wheels, so a crane lifts them with the game's own chain, and they do not count toward the 20 machines. One that stands is held (`game::Hold`), not joined. What stands is in our own save, and is put up again after loading.
+
+## Asphalt
+- Our own paver (`conc_paver`, the old id), our own grinder (`conc_grinder`), our own look. Nothing of any other paving mod is in here.
+- The game's asphalt does not flow, and we do not change that. Hot mix is to the game loose gravel, so beds, blades and buckets move it by themselves. `mix::Hot` knows which gravel is hot, cell by cell, and `asphalt.cpp` which bed has how much of it. It becomes ground of the game's own asphalt when a roller has been over it twice (15 % thinner) or when it went cold (6 % thinner, and it looks rough).
+- No mix appears or vanishes. What leaves a bed goes into a hopper that is near enough, or is looked for on the ground round the truck (`Hot::Drop`, `Hot::Watch`). That a truck tips is seen by its bed getting emptier: the game does not tell us how high the bed is.
+- The materials of a map are not edited in its file (`[[site_edit]]`). A save is tied to the map's file by a number we cannot work out, so it is not known whether saves would survive that. The color of old asphalt is changed in memory only (`game::Tint`). New asphalt is a thin surface that we draw over it: black, dark, gray, gone.
+- Another mod that changes the game's asphalt would fight with this. We look for it by name in the mods folder, say so, and leave the color alone.
+- Grindings: 1.2 m3 from 1 m3 of road, loose gravel in the bed. At the plant up to 30 % of new mix is made of them, and mix with that much in it costs a quarter less (`asphalt::Charged`).
+- Roads count by what lies on the ground, so it does not matter who laid it.
 
 ## Several people, one site
 All state belongs to a place, a board, a truck: never "the" truck. Any truck with concrete can fill any form.

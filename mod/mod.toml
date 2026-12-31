@@ -1,9 +1,9 @@
 name = "Concrete & Asphalt"
-version = "0.1.1"
+version = "0.2.0"
 author = "Phelms215"
-description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and an asphalt paver."
+description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and a pump truck. Set bridge footings, columns and caps. Haul hot asphalt in any dump truck, lay it with the paver, roll it, and grind it off again."
 loader = "4.0"
-requires = ["hand_tools"]
+requires = ["dirttown_hand_tools"]
 events = ["tick"]
 
 [[setting]]
@@ -14,7 +14,82 @@ help = "How long poured concrete takes to get hard. Hand Tools has the same sett
 [[setting]]
 name = "minutes in the truck"
 default = "20"
-help = "How long concrete stays good in a drum, and hot asphalt in the paver."
+help = "How long concrete stays good in a drum, and hot asphalt in a truck's bed, in the paver and on the ground."
+
+[[setting]]
+name = "load at the plant"
+default = "G"
+help = "In a dump truck at a batch plant: loads hot asphalt, or gives cold asphalt and grindings back. Press it again to stop."
+
+[[setting]]
+name = "rollers"
+default = "compactor, roller"
+help = "Machines that roll asphalt: any whose name has one of these words in it."
+
+[[setting]]
+name = "minutes until new asphalt is gray"
+default = "30"
+help = "New asphalt is black. This is how long it takes to look like the rest of the road."
+
+[[setting]]
+name = "our own color for asphalt"
+default = "yes"
+help = "yes: old asphalt is a darker gray. no: it keeps the game's color. Counts from the next time a map is opened."
+
+[[setting]]
+name = "pump legs down"
+default = "Delete"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump legs up"
+default = "Insert"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump boom left"
+default = "J"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump boom right"
+default = "L"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump first arm up"
+default = "I"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump first arm down"
+default = "K"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump second arm out"
+default = "Up"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump second arm in"
+default = "Down"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump third arm out"
+default = "Right"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump third arm in"
+default = "Left"
+help = "With the pump truck's remote control in your hands."
+
+[[setting]]
+name = "pump fold"
+default = "P"
+help = "With the pump truck's remote control in your hands."
 
 [[setting]]
 name = "write how long it takes into the log"

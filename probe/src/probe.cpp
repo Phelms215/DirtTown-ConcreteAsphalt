@@ -1,32 +1,77 @@
-// Throwaway: do boards with braces, as one loose piece each, stand on their own and stay where they are put?
+// Throwaway, for tests in the game only: makes machines where a text file says, carries a part of a bridge as a crane would, and writes down how things stand.
 #include "../../src/game/game.h"
+#include "../../src/game/machine.h"
+#include "../../src/game/hold.h"
+#include "../../src/game/chain.h"
 #include <cmath>
-#include <vector>
+#include <cstdio>
+#include <cstring>
+#include <string>
 #include <windows.h>
 static const MLApi* ml; static const char* MOD = "concrete_probe";
-struct Try { game::Half h; double at[3]; float yaw; };
-static std::vector<Try> put; static unsigned ticks = 0; static uintptr_t was = 0;
-static void Tick(uintptr_t s) {
-    std::string f, sv, t; if (s != was) { was = s; ticks = 0; put.clear(); }
-    if (++ticks % 30 || !game::SiteFiles(s, &f, &sv, &t)) return;
-    if (ticks == 300) {
-        double me[3]; ml->PlayerPos(s, me); float a, b, c; if (!game::Look(s, &a, &b, &c)) { ticks = 270; return; }
-        const float way = -b - 3.14159f; const double fx = std::sin(way), fz = std::cos(way);
-        const float tall[4] = { .15f, .30f, .60f, .15f }, lng[4] = { 2.4f, 2.4f, 1.2f, .6f };
-        for (int i = 0; i < 4; i++) {
-            const float D = .15f + tall[i] * .5f, T = .04f; Try k{ { (T + D) / 2, tall[i] / 2, lng[i] / 2 }, {}, way + (i % 2 ? 1.5708f : -1.5708f) };
-            const double on = 2.5 + i * 2.5; k.at[0] = me[0] + fx * on; k.at[2] = me[2] + fz * on; float g = -1e9f; const double fx = std::sin(k.yaw), fz = std::cos(k.yaw);
-            for (int e = -2; e <= 2; e++) for (int w = -1; w <= 1; w++) g = std::fmax(g, game::Ground(s, k.at[0] + fx * e * k.h.z / 2 + fz * w * k.h.x, k.at[2] + fz * e * k.h.z / 2 - fx * w * k.h.x));
-            k.at[1] = g + k.h.y + .08; const float in = -1 + 2 * T / (T + D); const float cross[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { in, 1 } };
-            const bool ok = game::AddBar(s, k.h, cross, 25 + 60 * tall[i] * lng[i], k.at, k.yaw); ml->Log(MOD, "board %d: %.2f high, %.1f long, made %d", i, tall[i], lng[i], ok); put.push_back(k);
-        }
-    }
-    if (ticks > 300 && ticks % 60 == 0 && ticks < 40000) for (size_t n = 0; n < put.size(); n++) for (size_t i = 0; i < game::Rocks(s); i++) if (Pose p; game::IsPiece(s, i, put[n].h) && game::RockAt(s, i, &p)) {
-        static float last[4]; const float now = (float)(p.at[0] + p.at[1] * 3 + p.at[2] + p.y[1]); if (std::fabs(now - last[n]) < .002f) continue; last[n] = now;
-        ml->Log(MOD, "t %.0f board %zu: moved %.3f, up %.3f, lean %.1f deg, turned %.1f deg", ticks / 60., n, std::hypot(p.at[0] - put[n].at[0], p.at[2] - put[n].at[2]), p.at[1] - put[n].at[1], std::acos(std::fmin(1.f, p.y[1])) * 57.3, std::remainder(std::atan2(p.z[0], p.z[2]) - put[n].yaw, 6.2832f) * 57.3);
+static unsigned ticks = 0;
+static uintptr_t hook = 0; static double at[3], to[3]; static bool have = false; static float turned[4];
+static std::string watch;
+static size_t Index(uintptr_t s, uintptr_t m) { for (size_t i = 0; i < machine::Count(s); i++) if (machine::Get(s, i) == m) return i; return (size_t)-1; }
+static void Tell(uintptr_t s, const char* item) {
+    for (int n = 0;; n++) {
+        const uintptr_t m = machine::Find(s, item, n);
+        if (!m) break;
+        double w[3]; game::Where(m, w);
+        machine::Part b{}; const bool thing = machine::Body(m, "thing", &b) || machine::Body(m, "chassis", &b);
+        std::string j; char name[64];
+        for (int k = 0; machine::NameOf(m, machine::JOINT, k, name, sizeof name); k++) { double v; if (machine::Joint(m, name, &v) && !strstr(name, "wheel") && !strstr(name, "susp")) { char t[96]; snprintf(t, sizeof t, " %s=%.2f", name, v); j += t; } }
+        ml->Log(MOD, "%s #%d origin %.3f %.3f %.3f up %.3f yaw %.1f%s%s", item, n, b.at[0], b.at[1], b.at[2], b.up[1], std::atan2(b.forward[0], b.forward[2]) * 57.296, thing ? "" : " (no body)", j.c_str());
+        machine::Part c; if (machine::Body(m, "arm_c", &c)) { const double tip[3] = { 0, 3.53, -6.1 }; double p[3]; machine::Place(c, tip, p); ml->Log(MOD, "   hose from %.2f %.2f %.2f, ground there %.2f", p[0], p[1], p[2], game::Ground(s, p[0], p[2])); }
     }
 }
+static void Do(uintptr_t s, const char* line) {
+    char w[24] = "", a[64] = "", b[64] = ""; double x = 0, y = 0, z = 0, d = 0;
+    if (sscanf_s(line, "%23s", w, 24u) != 1) return;
+    ml->Log(MOD, "> %s", line);
+    if (!strcmp(w, "make") && sscanf_s(line, "%*s %63s %lf %lf %lf %lf", a, 64u, &x, &y, &z, &d) == 5) {
+        const double p[3] = { x, game::Ground(s, x, z) + y, z }; uintptr_t m = 0;
+        ml->Log(MOD, "made %d", game::Make(s, a, p, d / 57.29578, &m));
+    } else if (!strcmp(w, "tell")) { sscanf_s(line, "%*s %63s", a, 64u); Tell(s, a); }
+    else if (!strcmp(w, "watch")) { sscanf_s(line, "%*s %63s", a, 64u); watch = a; }
+    else if (!strcmp(w, "ground") && sscanf_s(line, "%*s %lf %lf", &x, &z) == 2) { for (int i = -8; i <= 8; i += 2) { char t[200]; int n = 0; for (int k = -8; k <= 8; k += 2) n += snprintf(t + n, sizeof t - n, "%6.2f ", game::Ground(s, x + k, z + i)); ml->Log(MOD, "%s", t); } }
+    else if (!strcmp(w, "hook") && sscanf_s(line, "%*s %lf %lf %lf", &x, &y, &z) == 3) {      // a footing that hangs in the air by itself is the crane
+        uintptr_t m = 0; const double p[3] = { x, y, z };
+        if (game::Make(s, "conc_footing", p, 0, &m)) { hook = m; have = false; memcpy(at, p, sizeof at); memcpy(to, p, sizeof to); at[1] += .225; to[1] += .225; }
+        ml->Log(MOD, "hook %d", hook != 0);
+    } else if (!strcmp(w, "chain") && sscanf_s(line, "%*s %63s %lf %lf", a, 64u, &x, &y) == 3) {      // chain item nth length
+        const uintptr_t m = machine::Find(s, a, (int)x);
+        ml->Log(MOD, "chained %d", m && m != hook && game::ChainOn(s, Index(s, hook), 0, Index(s, m), 0, y));
+    } else if (!strcmp(w, "to") && sscanf_s(line, "%*s %lf %lf %lf", &x, &y, &z) == 3) { to[0] = x; to[1] = y; to[2] = z; }
+    else if (!strcmp(w, "sell") && sscanf_s(line, "%*s %63s %lf", a, 64u, &x) == 2) { const uintptr_t m = machine::Find(s, a, (int)x); if (m) ml->Log(MOD, "sold %d", game::SendBack(s, Index(s, m))); }
+    (void)b;
+}
+static void Tick(uintptr_t s) {
+    static uintptr_t was = 0;
+    if (s != was) { was = s; ticks = 0; hook = 0; have = false; }
+    if (hook && Index(s, hook) == (size_t)-1) hook = 0;
+    if (hook) {
+        const float kg = 2750, damp = .35f; game::Lying l;
+        double from[3]; memcpy(from, at, sizeof from);
+        if (machine::Part b; machine::Body(hook, "thing", &b)) { const double mid[3] = { 0, .225, 0 }; machine::Place(b, mid, from); }
+        game::Stir(s, hook, from, kg, damp);
+        if (game::Lies(s, hook, from, kg, damp, &l)) {
+            if (!have) { have = true; memcpy(turned, l.turned, sizeof turned); ml->Log(MOD, "the hook hangs"); }
+            for (int i = 0; i < 3; i++) { at[i] += std::fmax(-.5 / 60, std::fmin(.5 / 60, to[i] - at[i])); l.at[i] = at[i]; }
+            memcpy(l.turned, turned, sizeof turned);
+            game::Lay(s, hook, from, kg, damp, l);
+        }
+    }
+    if (++ticks % 20 == 0) {
+        char path[MAX_PATH]; GetTempPathA(MAX_PATH, path); strcat_s(path, "concrete_probe.txt");
+        FILE* f = nullptr;
+        if (!fopen_s(&f, path, "r") && f) { char line[256]; std::string all; while (fgets(line, sizeof line, f)) { all += line; } fclose(f); DeleteFileA(path); size_t p = 0; while (p < all.size()) { size_t e = all.find('\n', p); if (e == std::string::npos) e = all.size(); std::string l = all.substr(p, e - p); while (!l.empty() && l.back() == '\r') l.pop_back(); Do(s, l.c_str()); p = e + 1; } }
+    }
+    if (ticks % 60 == 0 && !watch.empty()) Tell(s, watch.c_str());
+}
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
-    if (why != DLL_PROCESS_ATTACH) return TRUE; DisableThreadLibraryCalls(h); ml = MLBind(); if (!ml || ml->version < 5) return TRUE;
-    if (game::Init(ml, MOD, nullptr) && ml->Subscribe(MOD, ML_TICK, (void*)&Tick)) ml->Log(MOD, "ready"); return TRUE;
+    if (why != DLL_PROCESS_ATTACH) return TRUE;
+    DisableThreadLibraryCalls(h); ml = MLBind(); if (!ml || ml->version < 5) return TRUE;
+    if (game::Init(ml, MOD, nullptr) && machine::Init(ml, MOD) && ml->Subscribe(MOD, ML_TICK, (void*)&Tick)) ml->Log(MOD, "ready");
+    return TRUE;
 }

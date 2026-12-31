@@ -19,27 +19,40 @@ struct Wet {
     double born = 0;                                               // on the site's clock
     double brim = NONE;                                            // of the form it was poured in. Not a number: open ground
     float ground = 0;                                              // height of what it lies on
+    float part = 1;                                                // of a cell's area: a board that stands askew leaves it less, or gives it some of the next
     uint8_t finish = ROUGH;
     bool counted = false;                                          // it has set, a slab knows of it, and only the ground does not have it yet
 };
 struct Form { double brim = 0; std::vector<At> cells; };
-struct Bar { At from; bool along_x = false; int cells = 4; };
+struct Bar {
+    At from; bool along_x = false; int cells = 4;
+    bool askew = false; double x = 0, z = 0, yaw = 0;              // then its middle and its direction say where it lies
+};
 At BarCell(const Bar& b, int i);
-struct SlabCell { At at; uint8_t finish = ROUGH; bool bar = false; };
+Line LineOf(const Bar& b, double cell);
+using Shape = std::vector<Dot>;                                    // corners from above, in order, bulging outward everywhere
+void Merge(std::vector<Shape>* all);                               // those side by side become one where it still bulges outward everywhere
+struct Tri { double p[3][3]; int look = 0; };                      // of a surface that is drawn: x, y, z of its corners
+struct SlabCell { At at; uint8_t finish = ROUGH; bool bar = false; float part = 1; };
+struct SlabCut { At at; Shape shape; };                            // what a cell that a board cut off has of the slab: it lies in this cell or in the next
 struct Slab {
     uint32_t id = 0;
     double top = 0;                                                // the brim of its form
     double m3 = 0, room = 0;                                       // what is in it, and what the form held
     std::vector<SlabCell> cells;
+    std::vector<SlabCut> cuts;                                     // along boards that stood askew
+    std::vector<Line> sides;                                       // and where those were
     bool finished = false;                                         // thick enough, and filled up: then it stays so
-    double Thick(double cell) const { return cells.empty() ? 0 : m3 / ((double)cells.size() * cell * cell); }
+    double M2(double cell) const { double n = 0; for (const SlabCell& c : cells) n += c.part; return n * cell * cell; }
+    double Thick(double cell) const { return cells.empty() ? 0 : m3 / M2(cell); }
 };
 double Curb(const Slab& s, double cell);                          // its length in metres when it is as narrow as a curb, else 0
 // A slab as one sees it once it is hard: level tops with straight sides, over the ground it has become, which the game draws rounded.
 // top, and how far down its sides show. Where somebody dug into it there is none
 struct Block { At from; int w = 1, l = 1; double top = 0, low = 0; int look = 0; };
 std::vector<Block> Blocks(Land& land, const Slab& s);
-struct Piece { At from; int w = 1, l = 1; double y = 0, dx = 0, dz = 0; int look = 0; };      // of the surface: cells across x and z, its height in the middle, its slopes. look: ROUGH, 1 stiff, SMOOTH
+struct Edge { std::vector<Tri> tops; std::vector<Line> sides; double top = 0, low = 0; };      // the rest of it, along boards that stood askew
+Edge EdgeOf(Land& land, const Slab& s);
 
 class Site {
 public:
@@ -59,6 +72,8 @@ public:
     double Room(const Form& f) const;                              // m3 it still takes
     double Holds(const Form& f, double* age = nullptr) const;      // m3 of wet concrete in it
     double Leans(const Board& b) const;                            // seconds until the wet concrete against it is hard. 0: there is none
+    double Part(At a) const;                                       // of a cell's area that its concrete covers
+    At CellAt(double x, double z) const;                           // the cell that has the concrete of that place. Beside a board that stands askew it may be the next one
     const double* Wall(At a, int way) const;                       // the top of the board between a cell and the next, or null
 
     // ---- wet concrete
@@ -72,7 +87,7 @@ public:
     enum Work { NOTHING, DONE, EARLY, LATE, HIGH, LOW };           // LOW: the form is not full, HIGH: it lies above the boards
     Work Float(double x, double z, double reach);
     Work Screed(double x0, double z0, double x1, double z1, double yaw, double half);      // drawn from here to there. half: of its length, which lies along yaw
-    std::vector<Piece> Surface() const;
+    std::vector<Piece> Surface(std::vector<Tri>* cut = nullptr) const;      // cut: gets what lies along boards that stand askew
 
     // ---- bars
     std::string Refuses(const Bar& b) const;                       // "" when it can lie there
@@ -105,12 +120,17 @@ private:
     void Relax();
     double H(At a) const { return High(land, a); }
     double Area() const { return land.cell * land.cell; }
+    void Slice();                                                  // finds what the boards that stand askew cut off
+    void Fit();                                                    // the wet concrete, to what they leave it
     void Changed() { changes++; }
 
     std::vector<uint32_t> passed; uint32_t search = 0;             // of Run: which search came by here last
     Land& land;
     std::vector<Board> boards;
     std::unordered_map<Key, double, Hash> walls[2];                // [0]: between a cell and the one at x - 1, [1]: at z - 1
+    struct Bit { At cell, owner; double part = 0; Shape shape; };  // a piece of a cell that is cut, and whose concrete lies there
+    std::vector<Bit> bits;
+    std::unordered_map<Key, std::vector<size_t>, Hash> bits_in, bits_of;      // by the cell they lie in, and by their owner
     std::vector<Form> forms;
     std::unordered_map<Key, int, Hash> in;                         // which form a cell is in
     std::unordered_map<Key, Wet, Hash> wet;

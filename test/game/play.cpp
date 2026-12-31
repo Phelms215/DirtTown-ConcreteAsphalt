@@ -1,17 +1,25 @@
 #include <thread>
 // Plays the whole mod without the game: a flat map, loose pieces that stay where they are put, trucks whose levers the test pulls, and a
 // stand-in for Hand Tools. It tries what joins the parts: keys, hands, cards, levers, saving. What things look like only the game can tell
+#define FIELD_HALF 320
 #include "../field.h"
+#include "../../src/asphalt.h"
 #include "../../src/forms.h"
+#include "../../src/parts.h"
+#include "../../src/game/chain.h"
+#include "../../src/game/hold.h"
 #include "../../src/pieces.h"
 #include "../../src/trucks.h"
 #include "../../src/work.h"
 #include "../../third_party/economy/economy.h"
 #include <algorithm>
+#include <array>
+#include <set>
 #include <cstdarg>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <windows.h>
 namespace fs = std::filesystem;
@@ -20,13 +28,16 @@ extern "C++" BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID);
 // ---- the stand-in
 static const uintptr_t SITE = 77;
 struct Rock { game::Half h; Pose p; bool ours; };
-struct Mach { std::string name; double x, z, yaw; std::map<std::string, double> levers, rams; bool gone = false; double speed = 0, tip = 0; };
+struct Mach { std::string name; double x, z, yaw; std::map<std::string, double> levers, rams; bool gone = false; double speed = 0, tip = 0; mix::Bed bed{}; double tilt = 0, rolls = 0; std::map<std::string, int> presses{}; double y = 100; bool held = false; std::map<std::string, double> joints{}; std::map<std::string, std::array<double, 3>> shift{}; };
+static Mach* hooked = nullptr; static double hook_pull = 0; static int unhooked = 0;      // what hangs on a crane
+static std::set<std::string> held_keys;
 static Field* field;
 static std::vector<Rock> rocks;
 static std::vector<Mach*> machines;
 static int arms = -1;
 static double px = 0, pz = 0, facing = 0; static float down = -.7f;
-static bool key_e = false, key_r = false, seated = false;
+static bool key_e = false, key_r = false, key_g = false, seated = false;
+static std::string truck_card, truck_state, truck_key;              // the loader's own card
 static std::string card, state_, work_, turn_, toast, save_file;
 static std::vector<std::string> toasts;
 static void (*tick)(uintptr_t); static void (*draw)(uintptr_t);
@@ -60,7 +71,9 @@ bool Cell(uintptr_t, double x, double z, Layer out[4], float* base) { return fie
 bool SetCell(uintptr_t, double x, double z, const Layer in[4]) { return field->Set(x, z, (const mix::Layer*)in); }
 size_t Cells(uintptr_t) { return 100; }
 size_t Topped(uintptr_t, size_t, size_t, int) { return 16; }
-int Material(uintptr_t, const char* n) { return !strcmp(n, "concrete") ? 7 : !strcmp(n, "asphalt") ? 8 : -1; }
+int Material(uintptr_t, const char* n) { return !strcmp(n, "concrete") ? 7 : !strcmp(n, "asphalt") ? 8 : !strcmp(n, "gravel") ? 2 : -1; }
+static int tints = 0;
+bool Tint(uintptr_t, int material, const Colors&, const Colors&) { CHECK(material == 8); tints++; return true; }
 static bool Made(const Half& h, const double at[3], float yaw) {
     if (!thin_ones && std::min({ h.x, h.y, h.z }) < .0545f) return false;
     rocks.push_back({ h, PoseAt(at[0], at[1], at[2], yaw), true });
@@ -94,10 +107,31 @@ int Carried(uintptr_t) { return arms; }
 Grip& HeldBy(uintptr_t) { static Grip g{ { 0, 0, 0, 1 }, {}, {} }; return g; }
 size_t Machines(uintptr_t) { return ::machines.size(); }
 uintptr_t Machine(uintptr_t, size_t i) { return i < ::machines.size() ? (uintptr_t)::machines[i] : 0; }
-bool Where(uintptr_t m, double o[3]) { if (!m) return false; const Mach& a = *(Mach*)m; o[0] = a.x; o[1] = 100; o[2] = a.z; return true; }
+bool Where(uintptr_t m, double o[3]) { if (!m) return false; const Mach& a = *(Mach*)m; o[0] = a.x; o[1] = a.y; o[2] = a.z; return true; }
+bool Name(uintptr_t m, char* out, int n) { snprintf(out, (size_t)n, "%s_1", ((Mach*)m)->name.c_str()); return true; }
 bool Yaw(uintptr_t, size_t i, float* y) { *y = (float)::machines[i]->yaw; return true; }
 bool Footprint(uintptr_t, size_t i, float e[4]) { const bool big = ::machines[i]->name.find("truck") != std::string::npos; e[0] = -1; e[1] = 1; e[2] = big ? -6.f : -1.f; e[3] = big ? 5.f : 3.f; return true; }
+size_t Beds(uintptr_t) { return ::machines.size(); }
+uintptr_t BedOwner(uintptr_t, size_t i) { return Machine(SITE, i); }
+bool ReadBed(uintptr_t, size_t i, mix::Bed* out) { *out = ::machines[i]->bed; out->tilt = ::machines[i]->tilt; return out->nx > 0; }
+bool LayBed(uintptr_t, size_t i, const mix::Bed& b) { ::machines[i]->bed = b; return true; }
 bool SendBack(uintptr_t, size_t i) { ::machines.erase(::machines.begin() + (long)i); return true; }
+bool Make(uintptr_t, const char* item, const double at[3], double yaw, uintptr_t* m) { static std::vector<std::unique_ptr<Mach>> made; made.push_back(std::make_unique<Mach>(Mach{ item, at[0], at[2], yaw, {}, {} })); ::machines.push_back(made.back().get()); ::machines.back()->y = at[1]; *m = (uintptr_t)::machines.back(); return true; }
+// the test has no turned bodies: a body's middle is its machine's origin, moved up by the weight's middle
+bool Lies(uintptr_t, uintptr_t m, const double at[3], float kg, float, Lying* l) { CHECK(kg > 0); for (int i = 0; i < 3; i++) l->at[i] = at[i]; const float h = (float)((Mach*)m)->yaw / 2; l->turned[0] = l->turned[2] = 0; l->turned[1] = std::sin(h); l->turned[3] = std::cos(h); return true; }
+bool Lay(uintptr_t, uintptr_t m, const double at[3], float, float, const Lying& l) { Mach& a = *(Mach*)m; CHECK(!a.held); a.x += l.at[0] - at[0]; a.y += l.at[1] - at[1]; a.z += l.at[2] - at[2]; a.yaw = 2 * std::atan2(l.turned[1], l.turned[3]); return true; }
+bool Hold(uintptr_t, uintptr_t m, const double[3], float, float) { ((Mach*)m)->held = true; return true; }
+void LetGo(uintptr_t m) { ((Mach*)m)->held = false; }
+bool Held(uintptr_t m) { return ((Mach*)m)->held; }
+bool Stir(uintptr_t, uintptr_t, const double[3], float, float) { return false; }
+void KeepHeld(uintptr_t) {}
+void ForgetHeld() { for (Mach* m : ::machines) m->held = false; }
+bool ChainAt(uintptr_t, const double eye[3], double, Chain* c) { if (!hooked) return false;
+    double high = 0;
+    for (const mix::Kind& k : parts::Kinds()) if (k.item == hooked->name) high = k.eye[1];
+    if (std::hypot(eye[0] - hooked->x, eye[1] - hooked->y - high, eye[2] - hooked->z) > .3) return false;
+    *c = {}; c->pull = (float)hook_pull; return true; }
+bool ChainOff(uintptr_t, uint32_t) { hooked = nullptr; unhooked++; return true; }
 }
 namespace machine {
 bool Init(const MLApi*, const char*) { return true; }
@@ -105,19 +139,26 @@ size_t Count(uintptr_t) { return ::machines.size(); }
 uintptr_t Get(uintptr_t, size_t i) { return game::Machine(SITE, i); }
 bool Is(uintptr_t m, const char* item) { return m && ((Mach*)m)->name == item; }
 uintptr_t Find(uintptr_t, const char* item, int nth) { for (Mach* m : ::machines) if (m->name == item && nth-- == 0) return (uintptr_t)m; return 0; }
-bool Joint(uintptr_t m, const char*, double* out) { *out = ((Mach*)m)->tip; return true; }
-bool Body(uintptr_t m, const char*, Part* o) {
+bool Joint(uintptr_t m, const char* n, double* out) { Mach& a = *(Mach*)m; const auto j = a.joints.find(n); *out = j != a.joints.end() ? j->second : a.tip; return true; }
+bool Body(uintptr_t m, const char* n, Part* o) {
     const Mach& a = *(Mach*)m; const float s = (float)std::sin(a.yaw), c = (float)std::cos(a.yaw);
-    *o = { { a.x, 100, a.z }, { c, 0, -s }, { 0, 1, 0 }, { s, 0, c } };
+    std::array<double, 3> by{};
+    if (const auto f = a.shift.find(n); f != a.shift.end()) by = f->second;
+    *o = { { a.x + by[0], a.y + by[1], a.z + by[2] }, { c, 0, -s }, { 0, 1, 0 }, { s, 0, c } };
     return true;
 }
 void Place(const Part& p, const double m[3], double out[3]) { for (int i = 0; i < 3; i++) out[i] = p.at[i] + p.left[i] * m[0] + p.up[i] * m[1] + p.forward[i] * m[2]; }
 bool Lever(uintptr_t m, const char* n, double* out) { *out = ((Mach*)m)->levers[n]; return true; }
+bool Pressed(uintptr_t m, const char* n) { int& p = ((Mach*)m)->presses[n]; return p > 0 && p--; }
 bool Occupied(uintptr_t) { return true; }
 static uintptr_t sits = 0;
 uintptr_t Driven(uintptr_t) { return sits; }
 double Speed(uintptr_t m) { return ((Mach*)m)->speed; }
-bool Ram(uintptr_t m, const char* n, float ask, float) { Mach& a = *(Mach*)m; a.rams[n] = ask; if (!strcmp(n, "drum_tip_ram")) a.tip = std::clamp(a.tip + ask * 25 / 60., 0., 75.); return true; }
+bool Ram(uintptr_t m, const char* n, float ask, float) { Mach& a = *(Mach*)m; a.rams[n] = ask; if (!strcmp(n, "drum_tip_ram")) a.tip = std::clamp(a.tip + ask * 25 / 60., 0., 75.);
+    std::string j = n; j.resize(j.size() - 4);                     // "slew_ram" moves "slew"
+    if (const auto f = a.joints.find(j); f != a.joints.end()) f->second = std::clamp(f->second + ask * (j[0] == 'l' ? .3 : 10) / 60., j == "slew" ? -175. : 0., j[0] == 'l' ? .88 : j == "arm_a" ? 84. : 178.);
+    if (a.name == "conc_pump_truck") a.y = 100 + std::max(0., .937 * std::min({ a.joints["leg_fl"], a.joints["leg_fr"], a.joints["leg_rl"], a.joints["leg_rr"] }) - .47);      // its feet push it up
+    return true; }
 }
 
 // ---- Hand Tools
@@ -183,7 +224,10 @@ static void Log(const char*, const char* f, ...) { va_list a; va_start(a, f); ch
 const MLApi* MLBind() {
     ml_api.version = 5; ml_api.Log = Log;
     ml_api.Subscribe = [](const char*, int, void* f) { tick = (void (*)(uintptr_t))f; return 1; };
-    ml_api.KeyHeld = [](const char* mod, const char* n) { CHECK(!strcmp(mod, "hand_tools")); return (int)(strcmp(n, "work") ? key_r : key_e); };
+    ml_api.KeyHeld = [](const char* mod, const char* n) { if (!strcmp(mod, "concrete")) return (int)held_keys.count(n); CHECK(!strcmp(mod, "dirttown_hand_tools")); return (int)(strcmp(n, "work") ? key_r : key_e); };
+    ml_api.KeyPressed = [](const char* mod, const char* n) { CHECK(!strcmp(mod, "concrete") && !strcmp(n, "load at the plant")); const bool k = key_g; key_g = false; return (int)k; };
+    ml_api.KeyName = [](const char*, const char*, char* out, int n) { snprintf(out, (size_t)n, "G"); return 1; };
+    ml_api.Card = [](const MLCard* c) { truck_card = c->title; truck_state = c->state; truck_key = c->keys ? c->what[0] : ""; };
     ml_api.Setting = [](const char*, const char*, char*, int) { return 0; };
     ml_api.Toast = [](const char* t) { toast = t; toasts.push_back(t); };
     ml_api.PlayerPos = [](uintptr_t, double* o) { o[0] = px; o[1] = 100.9; o[2] = pz; return 1; };
@@ -233,7 +277,7 @@ int main(int n, char**) {
     std::ofstream(save_file) << "game";
     DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr);
     Step(90);
-    CHECK(tools.size() == 45 && rocks.empty());
+    CHECK(tools.size() == 48 && rocks.empty());
 
     // a pile comes to rest and comes apart
     Mach pile{ "conc_boards_15cm", 12, 12, .3, {}, {} };
@@ -476,26 +520,262 @@ int main(int n, char**) {
     CHECK(!game::drew["wet_rough"] && game::drew["wet_stiff"] > 0);
     machines.clear();
 
-    // the paver, and a road of the plan
+    // hot asphalt: any truck with a bed gets it at the plant
     money = 1e6;
     const auto point = [](uint32_t id, double z) { PlanPiece p{}; p.id = id; strcpy(p.type, "plan.point"); p.at[0] = 10; p.at[1] = 100; p.at[2] = z; return p; };
     plan = { point(1, -12), point(2, -4) };
     PlanPiece way{}; way.id = 3; strcpy(way.type, "road.asphalt.3"); way.ends[0] = 1; way.ends[1] = 2;
     plan.push_back(way); plan_changes++;
-    Mach paver{ "conc_paver", 10, -5, 0, {}, {} }, near_plant{ "conc_batch_plant", 0, -5, 0, {}, {} };
-    machines = { &paver, &near_plant };
-    Press(paver, "fill");
-    Step(60 * 40);
-    CHECK(Said("Full: 12 m3 of asphalt"));
-    Press(paver, "lay"); paver.speed = 1.5;
+    const double gravel_was = f.Volume(2);
+    Mach near_plant{ "conc_batch_plant", -30, -30, 0, {}, {} }, paver{ "conc_paver", 10, -9, 0, {}, {} }, hauler{ "dump_truck", -34, -30, 0, {}, {} };
+    hauler.bed.nx = 10; hauler.bed.nz = 24; hauler.bed.dx = hauler.bed.dz = .25; hauler.bed.cells.resize(240); hauler.bed.dust.resize(17);
+    machines = { &paver, &near_plant, &hauler };
+    machine::sits = (uintptr_t)&hauler;
+    Step(60);
+    CHECK(truck_card == "Batch plant" && truck_key == "Load hot asphalt" && truck_state == "The bed holds 12.5 m3");
+    key_g = true; Step(60 * 5);
+    CHECK(truck_card == "Loading hot asphalt" && mix::Volume(hauler.bed, 2) > 2 && mix::Volume(hauler.bed, 2) < 4);
+    Step(60 * 18);
+    CHECK(Said("Full: 12.5 m3 of hot asphalt, good for") && Near(money, 1e6 - 12.5 * 220, 1) && Near(mix::Volume(hauler.bed, 2), 12.5, 1e-3));
+    // As the game does it: above 30 degrees the whole load leaves the cells within a second, and rolls. It is out of the bed some seconds later. What is
+    // still in the bed when that comes down lies in the cells again
+    const auto tips = [&](double to, double seconds, double x, double z) {
+        for (int i = 0; i < 60 * seconds; i++) {
+            hauler.tilt += std::clamp(to - hauler.tilt, -.25, .25);
+            if (hauler.tilt > 30) {
+                hauler.rolls += mix::Take(hauler.bed, 2, .2);
+                if (const double out = std::min(hauler.rolls, 1.5 / 60); out > 0) { hauler.rolls -= out; Raise(f, f.Cell(x + .25 * (i % 12), z + .25 * (i / 12 % 12)), out / (.25 * .25), 2); }
+            } else if (hauler.tilt < 5 && hauler.rolls > 0) hauler.rolls -= mix::Lade(hauler.bed, 2, hauler.rolls);
+            Step();
+        }
+    };
+    const auto in_hopper = [] { double m3 = 0; for (const mix::Rig& r : trucks::Keep()) if (r.item == "conc_paver") m3 = r.load.m3; return m3; };
+    const auto hot_ones = [] { return asphalt::hot.Volume() + asphalt::hot.Moving(); };
+    hauler.x = 10; hauler.z = -9 + 3.75 + 6 + 1; Step(40);
+    CHECK(truck_card == "Hot asphalt" && truck_state.find("12.5 m3 in the bed, 0.0 m3 in the hopper") == 0);
+    // into the hopper: nothing beside it, though the bed goes all the way up. What does not fit stays in the bed
+    tips(60, 5, 12.5, -1);
+    CHECK(in_hopper() > 1 && in_hopper() < 6 && mix::Volume(hauler.bed, 2) < 1e-6 && Near(f.Volume(2), gravel_was, 1e-6));
+    fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(2)); Step(70);      // saved with the bed up
+    { mix::State k; asphalt::Keep(&k); CHECK(k.hauls.size() == 1 && Near(k.hauls[0].m3 + in_hopper(), 12.5, .01) && Near(k.hauls[0].held, k.hauls[0].m3, 1e-3)); }
+    tips(60, 12, 12.5, -1);
+    CHECK(Near(in_hopper(), 12, .01) && Said("The hopper is full. 0.5 m3 stay in the bed") && Near(f.Volume(2), gravel_was, 1e-6));
+    tips(0, 6, 12.5, -1);
+    CHECK(Near(mix::Volume(hauler.bed, 2), .5, .01) && Near(f.Volume(2), gravel_was, 1e-6) && Near(in_hopper(), 12, .01));
+    // the rest is tipped on the ground beside it, and is hot there
+    hauler.z = 0; hauler.x = -12; Step(40);
+    tips(60, 12, -12, -7);
+    CHECK(mix::Volume(hauler.bed, 2) < 1e-6 && Near(f.Volume(2) - gravel_was, .5, .01) && Near(hot_ones(), .5, .01) && asphalt::hot.Cells() >= 20);
+    tips(0, 20, -12, -7);
+    // a new load, let down halfway: what is still in the bed is hot asphalt as before
+    hauler.x = -34; hauler.z = -30; Step(60); key_g = true; Step(60 * 23);
+    CHECK(Near(mix::Volume(hauler.bed, 2), 12.5, 1e-2));
+    hauler.z = 0; hauler.x = -12; Step(40);
+    tips(60, 5, -12, -7); tips(0, 20, -12, -7);
+    { mix::State k; asphalt::Keep(&k); const double out = f.Volume(2) - gravel_was; CHECK(out > 2 && out < 9 && k.hauls.size() == 1 && Near(k.hauls[0].m3 + out, 13, .02) && Near(hot_ones(), out, .02)); }
+    // the truck leaves the paver with the bed up: it falls where the truck is
+    tips(60, 25, -12, -7); tips(0, 20, -12, -7);
+    CHECK(Near(f.Volume(2) - gravel_was, 13, .02) && Near(hot_ones(), 13, .02));
+    // it is kept: the map is left and opened again
+    fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(4));
+    Step(70);
+    const size_t lay = asphalt::hot.Cells();
+    tick(SITE + 1); Step(200);
+    mix::State kept; asphalt::Keep(&kept);
+    CHECK(lay && asphalt::hot.Cells() == lay && kept.hauls.empty() && Near(in_hopper(), 12, .01));
+    const double tipped = f.Volume(2) - gravel_was;
+    hauler.x = 60; Step(5);
+    // wider, deeper, laid, and rolled twice
+    machine::sits = (uintptr_t)&paver;
+    paver.presses["wider"] = 2; paver.presses["deeper"] = 1; Step(5);
+    CHECK(card == "Paver" && state_.find("3.50 m wide, 7 cm deep") == 0);
+    paver.z = -9; Press(paver, "lay"); paver.speed = 1.5;
+    game::drew.clear();
     for (int i = 0; i < 600; i++) { paver.z += .018; Step(); }
+    CHECK(card == "Laying asphalt" && game::drew["mix_hot"] > 0 && game::drew["mix_heap"] > 0 && !game::drew["road_black"]);
     Press(paver, "lay"); Step(40);
-    CHECK(f.Volume(8) > 1 && Near(f.Volume(8) + trucks::Keep()[0].load.m3, 12, 1e-2) && plan[2].state == PLAN_BUILT && Said("The road is finished") && Near(measured["road_m"], 8));
+    CHECK(f.Volume(2) - gravel_was > tipped + 1.5 && f.Volume(8) == 0 && plan[2].state != PLAN_BUILT);
+    Mach roller{ "compactor", 10, -16, 0, {}, {} };
+    machines = { &roller };
+    paver.speed = 0;
+    for (double at = -3; at < 3.5; at += 1) for (int way = 1; way >= -1; way -= 2) for (int i = 0; i < 400; i++) { roller.x = 10 + at; roller.z = way * (-16 + i * .04) + (way < 0 ? -16 : 0); Step(); }
+    Step(300);
+    CHECK(f.Volume(8) > 1.3 && plan[2].state == PLAN_BUILT && Said("The road is finished") && Near(measured["road_m"], 8));
+    game::drew.clear(); Step(30);
+    CHECK(game::drew["road_black"] > 0);
+
+    // ground off again, into the truck, and back to the plant. New asphalt costs less then
+    Mach grinder{ "conc_grinder", 10, -16, 0, {}, {} };
+    hauler.bed = {}; hauler.bed.nx = 10; hauler.bed.nz = 24; hauler.bed.dx = hauler.bed.dz = .25; hauler.bed.cells.resize(240); hauler.bed.dust.resize(17);
+    machines = { &grinder, &hauler, &near_plant };
+    machine::sits = (uintptr_t)&grinder;
+    hauler.x = 10; hauler.z = -16 + 8.6 + 1; Step(60);
+    CHECK(card == "Grinder" && state_ == "6 cm deep. There is a truck under the belt");
+    const double road = f.Volume(8);
+    grinder.presses["deeper"] = 1; Press(grinder, "cut"); grinder.speed = .6;
+    for (int i = 0; i < 1100; i++) { grinder.z += .01; hauler.z += .01; Step(); }
+    Press(grinder, "cut"); Step(40);
+    const double off = road - f.Volume(8), ground_up = mix::Volume(hauler.bed, 2);
+    CHECK(off > .5 && Near(ground_up, off * mix::LUMPS, .02) && grinder.rams["mill_ram"] == -1);
+    machine::sits = (uintptr_t)&hauler; hauler.x = -34; hauler.z = -30; Step(40);
+    CHECK(truck_key == "Give it back");
+    key_g = true; Step(60 * 5);
+    CHECK(Said("m3 of grindings") && mix::Volume(hauler.bed, 2) < 1e-6);
+    const double before = money;
+    key_g = true; Step(60 * 25);
+    CHECK(before - money < 12.5 * 220 - 20 && before - money > 12.5 * 220 * .7);
+    // it goes cold in the bed
+    Step(60 * 60 * 21);
+    CHECK(Said("getting cold") && Said("The asphalt in the bed is cold") && truck_key == "Give it back");
+    machine::sits = 0;
+    // the grinder without a truck: a heap
+    machines = { &grinder }; grinder.z = -16; grinder.x = 11; grinder.speed = .6; Step(30);
+    const double loose = f.Volume(2);
+    Press(grinder, "cut");
+    for (int i = 0; i < 1000; i++) { grinder.z += .01; Step(); }
+    Press(grinder, "cut"); Step(40);
+    CHECK(f.Volume(2) > loose + .1);
+
+    // the other mod that changes the game's asphalt. What Vortex leaves behind of it does not count, nor when it is switched off
+    machines.clear();
+    const fs::path tex = "build-test/paving_native";
+    fs::remove_all(tex);
+    for (int k = 0; k < 3; k++) {
+        fs::create_directories(tex);
+        std::ofstream(tex / "README.md") << "asphalt\n";
+        if (k) std::ofstream(tex / "mod.toml") << "# a mod\nname = \"Paving: native asphalt edition\"\nenabled = " << (k == 1 ? "false" : "true") << "\n\n[[site_edit]]\nname = \"asphalt\"\n";
+        toasts.clear();
+        const int was = game::tints;
+        tick(SITE + 1); Step(450);
+        CHECK(Said("Native Asphalt is in as well") == (k == 2) && (game::tints == was) == (k == 2));
+    }
+    fs::remove_all(tex);
+
+    // the pump truck: legs, boom, a mixer truck at its hopper, and the hose over a column form that a crane set on a footing
+    machines.clear(); money = 1e6; Step(60); toasts.clear();
+    Mach footing{ "conc_footing", 40, 40, .1, {}, {} }, form{ "conc_column_form", 44, 40, 1.7, {}, {} };
+    machines = { &footing, &form };
+    Stand(40, 36, 0);
+    Step(60);
+    CHECK(!footing.held && !form.held && parts::Keep().empty());   // from the station they lie loose
+    const auto hang = [&](Mach& m, double x, double y, double z, double pull) { hooked = &m; hook_pull = pull * 9.81; m.held = false; m.x = x; m.y = y; m.z = z; Step(12); };
+    hang(form, 40.2, 100.5, 40, 420);
+    CHECK(!form.held);                                             // the footing does not stand yet
+    form.x = 44; form.y = 100; Step(12);
+    hang(footing, 40, 101.5, 40, 2750); CHECK(!footing.held);
+    hang(footing, 40, 100.05, 40, 200);
+    CHECK(footing.held && !hooked && Said("The footing stands on the ground") && parts::Keep().size() == 1 && Near(footing.y, 99.98, .01));
+    hang(form, 40.3, 101.2, 40.2, 420);
+    CHECK(form.held && Near(form.x, 40, 1e-3) && Near(form.z, 40, 1e-3) && Near(form.y, 100.43, .01) && Near(std::remainder(form.yaw - footing.yaw, PI / 2), 0, 1e-3));
+    Mach pump{ "conc_pump_truck", 40, 60, 0, {}, {} }, feeder{ "conc_mixer_truck", 40, 60, 0, {}, {} };
+    pump.joints = { { "leg_fl", 0 }, { "leg_fr", 0 }, { "leg_rl", 0 }, { "leg_rr", 0 }, { "slew", 0 }, { "arm_a", 0 }, { "arm_b", 0 }, { "arm_c", 0 } };
+    machines.push_back(&pump); Step(60);
+    machine::sits = (uintptr_t)&pump; Step(2);
+    CHECK(card == "Concrete pump" && state_.find("The hopper is empty. Back a mixer truck up to it") != std::string::npos);
+    Press(pump, "pump"); Step(5);
+    CHECK(Said("Put the legs down and unfold the boom first"));
+    Press(pump, "pump"); Step(5);
+    pump.levers["arm_a"] = 1; Step(10); CHECK(pump.joints["arm_a"] == 0 && Said("Put the legs down first")); pump.levers["arm_a"] = 0;
+    pump.levers["legs"] = 1; Step(400); pump.levers["legs"] = 0;
+    CHECK(mix::Pump::Stands({ 0, {}, { pump.joints["leg_fl"], pump.joints["leg_fr"], pump.joints["leg_rl"], pump.joints["leg_rr"] }, { -.02, -.02, -.02, -.02 }, 0 }));
+    machine::sits = 0;
+    // on foot, with the remote control
+    double at[3]; { machine::Part b; machine::Body((uintptr_t)&pump, "chassis", &b); machine::Place(b, pieces::figures.pump_remote, at); }
+    CHECK(Near(at[1], 101.4, .3));
+    Stand(at[0] + 1, at[2], -PI / 2);
+    CHECK(work_ == "Take the remote");
+    PressE(); Step(20);
+    CHECK(arms >= 0 && card == "Pump remote" && work_ == "Hang it back on the truck");
+    Stand(44, 44, PI);
+    // the stand-in's cab is never empty, so the levers are pulled there
+    pump.levers["arm_a"] = 1; Step(200); pump.levers["arm_a"] = 0;
+    CHECK(pump.joints["arm_a"] > 20);
+    { const double* tip = pieces::figures.pump_tip; pump.shift["arm_c"] = { 40.2 - pump.x - tip[0], 105 - 100 - tip[1], 40.1 - pump.z - tip[2] }; }      // the end of the boom is over the form
+    Step(200);
+    CHECK(work_ == "Start the pump" && state_.find("It takes 1.6") == std::string::npos && state_.find("0.00 of 1.60 m3 are in the column form") != std::string::npos);
+    PressE(); Step(20);
+    CHECK(Said("The hopper is empty. Back a mixer truck up to it"));
+    // a mixer truck backs up to it: its lip over the hopper
+    machines.push_back(&feeder); Step(5);
+    { const double* lip = pieces::figures.truck_lip; const double* h = pieces::figures.pump_hopper; feeder.x = pump.x + h[0] - lip[0]; feeder.z = pump.z + h[2] - lip[2] + .1; }
+    near_plant.x = feeder.x; near_plant.z = feeder.z; machines.push_back(&near_plant); Press(feeder, "fill"); Step(60 * 21); machines.pop_back(); Step(10);
+    const auto drum = [&](const char* what) { double m3 = 0; for (const mix::Rig& g : trucks::Keep()) if (g.item == what) m3 = g.load.m3; return m3; };
+    CHECK(Near(drum("conc_mixer_truck"), 7, 1e-3) && drum("conc_pump_truck") == 0);
+    PressE(); Step(60 * 5);
+    CHECK(card == "Pumping" && work_ == "Stop the pump" && drum("conc_pump_truck") > .1 && state_.find("of 1.60 m3 are in the column form") != std::string::npos);
+    game::drew.clear(); Step(1); CHECK(game::drew["hose"] == 10);
+    PressE(); Step(60);
+    const double part_way = parts::Keep()[1].m3;
+    CHECK(card == "Pump remote" && part_way > .05 && part_way < .4 && Near(drum("conc_mixer_truck") + drum("conc_pump_truck") + part_way, 7, 1e-6));
+    PressE(); Step(60 * 45);
+    CHECK(Said("The column form is full") && Near(parts::Keep()[1].m3, 1.6, 1e-6) && card == "Pump remote" && Near(drum("conc_mixer_truck") + drum("conc_pump_truck") + 1.6, 7, .01));
+    game::RemoveRock(SITE, (size_t)arms);
+    // wet, it does not come off, not even with a crane
+    Stand(40, 40 - 1.4, 0);
+    CHECK(card == "Column form" && work_.empty() && state_.find("hard in") != std::string::npos);
+    hooked = &form; hook_pull = 9.81 * 9000; Step(120);
+    CHECK(form.held && Said("There is concrete in the form")); hooked = nullptr;
+    // it is kept
+    fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(8)); Step(70);
+    tick(SITE + 1); form.held = footing.held = false; form.y += .3; Step(200);
+    CHECK(form.held && footing.held && Near(form.y, 100.43, .01) && parts::Keep().size() == 2 && Near(parts::Keep()[1].m3, 1.6, 1e-6));
+    Later(700); Stand(40, 40 - 1.4, 0);
+    CHECK(Said("The form can come off") && work_ == "Take the form off");
+    PressE(); Step(60);
+    const auto column = std::find_if(machines.begin(), machines.end(), [](const Mach* m) { return m->name == "conc_column"; });
+    CHECK(column != machines.end() && !form.held && std::hypot(form.x - 40, form.z - 40) > 1.4 && parts::Keep().size() == 2);
+    if (column != machines.end()) {
+        CHECK((*column)->held && Near((*column)->x, 40, 1e-3) && Near((*column)->y, 100.43, .01));
+        Mach cap{ "conc_cap", 50, 50, 0, {}, {} }; machines.push_back(&cap); Step(30);
+        hang(cap, 40.1, 103.2, 40, 3900);
+        CHECK(cap.held && Near(cap.y, 102.93, .01) && parts::Keep().size() == 3);
+        hooked = *column; hook_pull = 9.81 * 5000; Step(120); hooked = nullptr;
+        CHECK((*column)->held && Said("Something stands on it"));
+        hooked = &cap; hook_pull = 9.81 * 6000; Step(120);
+        CHECK(!cap.held && parts::Keep().size() == 2);
+        cap.y += .3; Step(30); CHECK(!cap.held);                   // not on again until it was away
+        cap.x += 4; cap.y += .3; Step(30); cap.x -= 4; Step(30);
+        CHECK(cap.held);
+        std::erase(machines, &footing); Step(60);                  // the footing is sold: nothing stands on air
+        CHECK(!cap.held && !(*column)->held && parts::Keep().empty());
+        hooked = nullptr;
+        std::erase(machines, &cap);
+    }
+    // washed out
+    pump.presses["wash"] = 1; Step(5);
+    CHECK(drum("conc_pump_truck") == 0);
+    // boards at an angle: R held turns the board, and four of them close
+    machines.clear(); Step(30);
+    const size_t forms_was = host::ground.Forms().size(), boards_was = forms::All().size();
+    Stand(70, 70 - look_ahead, 0);
+    CHECK(pieces::TakeUp(m2)); Step(20);
+    CHECK(work_ == "Stand it there" && state_ == "Look where it is to stand");
+    key_r = true; Step(100); key_r = false; Step(3);
+    CHECK(state_.find("Turned to ") == 0 && work_ == "Stand it there");
+    Stand(70, 70 - look_ahead, .3);                                // it stays as it was turned, whichever way the player looks
+    PressE();
+    CHECK(forms::All().size() == boards_was + 1 && forms::All().back().askew);
+    const mix::Board first = forms::All().back();
+    const double in_x = -std::cos(first.yaw), in_z = std::sin(first.yaw), mid_x = first.x + in_x, mid_z = first.z + in_z;
+    for (int i = 1; i < 4; i++) {                                  // the others come out square to it by themselves
+        const double a = std::atan2(in_x, in_z) + i * PI / 2;
+        Stand(mid_x - std::sin(a) * (1 + look_ahead), mid_z - std::cos(a) * (1 + look_ahead), a);
+        CHECK(pieces::TakeUp(m2)); Step(20);
+        CHECK(work_ == "Stand it there");
+        PressE();
+    }
+    CHECK(forms::All().size() == boards_was + 4 && host::ground.Forms().size() == forms_was + 1);
+    CHECK(Near(take(SITE, "wet_concrete", mid_x, mid_z, .3), .3) && Near(host::ground.Volume(), .3, 1e-6));
+    fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(12)); Step(70);
+    tick(SITE + 1); Step(200);                                     // and they are kept as they stand
+    CHECK(forms::All().size() == boards_was + 4 && host::ground.Forms().size() == forms_was + 1 && Near(host::ground.Volume(), .3, 1e-5));
+    Later(700); Step(400);
+    CHECK(host::ground.Volume() == 0 && !host::ground.Slabs().empty());
 
     // no money, no concrete
-    money = 100;
+    money = 100; Stand(0, -9, 0);
     Mach poor{ "conc_mixer_truck", 0, 0, 0, {}, {} };
-    machines.push_back(&poor);
+    near_plant.x = 0; near_plant.z = -5; machines = { &near_plant, &poor };
     Step(20);
     Press(poor, "fill");
     Step(300);

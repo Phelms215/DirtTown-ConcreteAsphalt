@@ -1,4 +1,4 @@
-"""The heavy chassis with two rear axles, under the mixer truck and the paver."""
+"""The heavy chassis with two rear axles, under the mixer truck."""
 from kit import *
 AXLES = (AX_F, -2.75, -4.05); TF, TR = 2.60, 2.36
 LEGS = {'fl': (1, 0.70), 'fr': (-1, 0.70), 'rl': (1, -4.98), 'rr': (-1, -4.98)}

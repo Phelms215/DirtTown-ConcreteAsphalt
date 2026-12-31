@@ -1,4 +1,4 @@
-// Loads in trucks, the towed mixer, and the paver's mat
+// Loads in trucks and the towed mixer
 #include "../src/mix/drum.h"
 #include "field.h"
 int main() {
@@ -23,17 +23,6 @@ int main() {
         Drum e;                                                    // one bag is not enough for all of it
         Gravel(e, .2); Cement(e);
         CHECK(Mix(e, TURNS) && Near(e.m3, BAG) && Near(e.gravel, .2 - BAG) && !Mix(e, TURNS));
-    }
-    {   // the mat: what leaves the hopper is what lies on the ground
-        Field f([](double x, double z) { return .01 * std::sin(x * 3) + .02 * std::sin(z); });
-        Paver p;
-        double left = 2, used = 0;
-        for (double z = -8; z < 8; z += .03) { const double u = Pave(f, p, 0, z, 0, left); left -= u; used += u; }
-        CHECK(used > 1.9 && left >= 0 && Near(f.Volume(f.asphalt), used, 1e-4));
-        const int mats[] = { f.asphalt };
-        CHECK(Paved(f, { 0, -4, 0, 1.4, 3 }, mats, 1) > .98 && Paved(f, { 0, 7.8, 0, 1.4, .1 }, mats, 1) < .1 && Paved(f, { 9, 0, 0, 1, 1 }, mats, 1) == 0);
-        const double was = f.Volume(f.asphalt);
-        CHECK(Pave(f, p, 9, 0, 0, 5) == 0 && Pave(f, p, 9, -1, 0, 5) == 0 && f.Volume(f.asphalt) == was);      // it was carried off, and it backs up
     }
     return Done();
 }

@@ -28,6 +28,7 @@ extern mix::Land& land;
 extern mix::Site ground;                                           // the concrete of the open map
 extern mix::Store store;
 extern double lasts;                                               // seconds a load stays good in a drum or a hopper
+extern double grays;                                               // seconds until new asphalt is gray
 extern bool timed;                                                 // the setting that writes into the log how long we take
 
 bool Join();                                                       // finds the other mods. false: Hand Tools is not there
@@ -43,5 +44,6 @@ double Aim(double most, double* x, double* z);                     // the spot o
 mix::Rect RockRect(const Pose& p, const game::Half& h, double* low, double* high);      // what a loose piece covers
 bool MachineRect(size_t i, mix::Rect* out, double* low);
 Pose Upright(double x, double y, double z, double yaw);
+void DrawTri(int model, const mix::Tri& t);                         // a corner of 1 x 1 m: tri_*.mesh
 void DrawBar(int model, const double a[3], const double b[3], double wide, double high);      // a box of 1 x 1 x 1, drawn from one point to another
 }

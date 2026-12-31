@@ -20,7 +20,7 @@ const PlannerApi* planner = nullptr;
 std::string folder;
 uintptr_t site = 0;
 unsigned ticks = 0;
-double me[3] = {}, ahead[2] = { 0, 1 }, lasts = 1200;
+double me[3] = {}, ahead[2] = { 0, 1 }, lasts = 1200, grays = 1800;
 float look = 0;
 bool foot = false, work_pressed = false, work_held = false, turn_pressed = false, smooth_held = false, at_barrow = false;
 int carried = -1;
@@ -114,6 +114,7 @@ void Settings() {
     const double sets = Number("minutes until concrete sets", .1, 1000, 10) * 60;
     if (sets != ground.sets) { ground.sets = sets; ground.changes++; }
     lasts = Number("minutes in the truck", .1, 1000, 20) * 60;
+    grays = Number("minutes until new asphalt is gray", .1, 1000, 30) * 60;
     char s[16];
     timed = ml->Setting(MOD, "write how long it takes into the log", s, sizeof s) && s[0] == 'y';
 }
@@ -121,7 +122,7 @@ mix::State Open(uintptr_t s, const std::string& map, const std::string& save) {
     site = s; ticks = 0;
     const float cell = game::CellSize(site);
     land.cell = cell > 0 ? cell : .25f;
-    land.concrete = game::Material(site, "concrete"); land.asphalt = game::Material(site, "asphalt");
+    land.concrete = game::Material(site, "concrete"); land.asphalt = game::Material(site, "asphalt"); land.loose = -1;
     if (land.concrete < 0) ml->Log(MOD, "this map has no concrete in its ground: nothing can be poured here");
     Settings();
     ground.Boards({}); ground.Take({}); ground.now = 0;
@@ -150,8 +151,8 @@ void Look() {
     if (foot) { ahead[0] = std::sin(-yaw - mix::PI); ahead[1] = std::cos(-yaw - mix::PI); }
     carried = foot ? game::Carried(site) : -1;
     // KeyHeld, because a press is told only once, and Hand Tools asks for it
-    work_held = ml->KeyHeld("hand_tools", "work") != 0;
-    smooth_held = ml->KeyHeld("hand_tools", "smooth") != 0;
+    work_held = ml->KeyHeld("dirttown_hand_tools", "work") != 0;
+    smooth_held = ml->KeyHeld("dirttown_hand_tools", "smooth") != 0;
     work_pressed = work_held && !worked;
     turn_pressed = smooth_held && !turned;
     worked = work_held; turned = smooth_held;
@@ -220,6 +221,12 @@ Pose Upright(double x, double y, double z, double yaw) {
     p.x[0] = c; p.x[2] = -s; p.y[1] = 1; p.z[0] = s; p.z[2] = c;
     p.at[0] = x; p.at[1] = y; p.at[2] = p.at[3] = z;
     return p;
+}
+void DrawTri(int model, const mix::Tri& t) {
+    Pose p{};
+    for (int i = 0; i < 3; i++) { p.x[i] = (float)(t.p[1][i] - t.p[0][i]); p.z[i] = (float)(t.p[2][i] - t.p[0][i]); p.at[i] = t.p[0][i]; }
+    p.y[1] = 1; p.at[3] = p.at[2];
+    game::Draw(site, model, p);
 }
 void DrawBar(int model, const double a[3], const double b[3], double wide, double high) {
     const double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], flat = std::hypot(dx, dz), l = std::hypot(flat, dy);

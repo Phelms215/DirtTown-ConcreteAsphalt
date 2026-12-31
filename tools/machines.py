@@ -1,11 +1,11 @@
-"""The mixer truck, the towed mixer, the paver and the batch plant. None has a script: the mod's own code reads their levers and drives
+"""The mixer truck, the towed mixer and the batch plant. None has a script: the mod's own code reads their levers and drives
 their rams. models.py calls it."""
 import math, tomllib
 from meshkit import Part, write_mesh
 from kit import *
 import heavy
 V = lambda *a: np.array(a, float)
-LIP, POST, SCREED = V(0, 1.30, -8.45), V(0, 2.10, -6.15), -7.35                              # the end of the truck's chute; where the paver lays
+LIP, POST = V(0, 1.30, -8.45), V(0, 2.10, -6.15)                              # the end of the truck's chute
 
 def finish(out, item, title, parts, M, voices=VOICES):
     speck = lambda name, at, parent: (parts.append(Part(name, at, parent)), parts[-1].box(at, (.00001,) * 3, BLACK))
@@ -153,21 +153,6 @@ def trailer(out):
     for s, a in ((1, 'left'), (-1, 'right')):
         for z, e in ((.75, 'front'), (-.42, 'rear')): M += '[[recovery]]\nbody = "frame"\nside = "%s"\nname = "%s %s tie-down"\nat = %s\nthrough = [0, 1, 0]\ndrawn = false\n\n' % (a, a, e, vec((s * .52, FY + .08, z)))
     write(out, item, M, ('wheel_r', 'wheel_l'))
-
-def paver(out):
-    parts = []
-    def part(*a, **k): p = Part(*a, **k); parts.append(p); return p
-    b = part('body'); heavy.chassis(b, part, (0, 1.8, -5.0)); Z = SCREED
-    b.prism([(-5.7, 1.75), (.9, 1.75), (1.05, 3.3), (-5.9, 3.3)], -1.28, 1.28, ORANGE); b.box((0, 3.31, -2.4), (1.12, .02, 3.2), BLACK)      # the hot box, its load on top
-    for z in (-5.4, -3.6, -1.8, 0): b.box((0, 2.5, z), (1.31, .78, .05), DARK)
-    for s in (1, -1):
-        b.prism([(-7.3, .30), (-5.9, .95), (-5.9, 1.10), (-7.3, .45)], s * .95 - .06, s * .95 + .06, YELLOW)                                 # the arms that tow the screed
-        b.box((s * 1.52, .30, Z), (.03, .18, .55), YELLOW)
-    b.cbox((0, .32, Z - .15), (1.5, .16, .34), DARK, .03, 0); b.box((0, .10, Z - .15), (1.48, .03, .32), STEEL); b.tube((-1.45, .28, Z + .32), (1.45, .28, Z + .32), .11, STEEL, 14)
-    b.box((0, .62, Z - .35), (1.3, .03, .16), GREY)
-    M = heavy.bodies(17000).replace('shape = [\n', 'shape = [\n  %s,\n' % box((1.28, .78, 3.3), (0, 2.52, -2.4)), 1) + running_()
-    for a in (('lay', 'Lay asphalt / stop', 'toggle', 'E'), ('fill', 'Fill at a plant / stop', 'toggle', 'R')): M += control(*a)
-    finish(out, 'conc_paver', 'Asphalt Paver Truck, 12 m3', parts, M, VOICES.split('[[pump_voice]]')[0])
 
 def plant(p):
     """Two silos, a mixer over a drive-through, and bins of gravel and sand. It stands on its own feet. Gives what is solid."""
