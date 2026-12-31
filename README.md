@@ -6,7 +6,7 @@ mixer for the small jobs, a batch plant, and a paver for the roads. Other mods c
 ## Install
 1. Install the Dirt Town Mod Loader 4.0 or newer, by veilednet.
 2. Install [Hand Tools](https://github.com/Phelms215/DirtTown-HandTools). This mod needs it.
-3. Put `ConcreteAsphalt-0.1.0.zip` in the game's `mods` folder as it is, or unpack it there.
+3. Put `ConcreteAsphalt-0.1.1.zip` in the game's `mods` folder as it is, or unpack it there.
 4. Start the game. Everything is at the station.
 
 For single player: in multiplayer it does nothing.

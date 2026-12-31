@@ -1,5 +1,5 @@
 name = "Concrete & Asphalt"
-version = "0.1.0"
+version = "0.1.1"
 author = "Phelms215"
 description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and an asphalt paver."
 loader = "4.0"
