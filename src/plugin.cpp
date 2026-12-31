@@ -50,6 +50,7 @@ static void Files(uintptr_t s) {                                   // often whil
     }
     std::string f, save, title;
     if (ticks % 15 == 0 && game::SiteFiles(s, &f, &save, &title) && store.Saved(save)) store.Mark(save, Now());
+    if (ticks % 300 == 0) store.Again();
     if (const std::string trouble = store.Trouble(); !trouble.empty()) {
         ml->Log(MOD, "%s", trouble.c_str());
         ml->Toast("Wet concrete and what is in the trucks could not be saved");

@@ -133,6 +133,35 @@ int main() {
         t.Put(With(1));
         CHECK(t.Trouble().empty());
     }
+    {   // the disk refuses the first save of a new map: nothing is lost, and no other game gets it
+        const std::string f = home + "/sites/valley.toml", fresh = home + "/sites/new-valley.toml.toml"; const fs::path wall = f + ".new";
+        fs::remove_all(home); Store s; s.Open(home, "valley.toml", ""); s.Put(With(3)); fs::create_directories(wall); std::ofstream(a) << "game"; s.Mark(a, With(3)); s.Close();
+        CHECK(!fs::exists(f));
+        { Store n; CHECK(Has(n.Open(home, "valley.toml", "")) == -1); n.Put(With(9)); n.Close(); }      // another game on that map, never saved
+        { Store o; Saved(b); fs::last_write_time(b, fs::last_write_time(fresh) - std::chrono::hours(1)); CHECK(Has(o.Open(home, "valley.toml", b)) == -1); o.Close(); }
+        { Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == 3); t.Close(); }      // the disk still refuses
+        fs::remove(wall); { Store u; CHECK(Has(u.Open(home, "valley.toml", a)) == 3); u.Close(); }
+        CHECK(fs::exists(f)); { Store v; CHECK(Has(v.Open(home, "valley.toml", a)) == 3); }
+    }
+    {   // the same when the game saved while it closed, so that the next start has to move it
+        const std::string f = home + "/sites/valley.toml", fresh = home + "/sites/new-valley.toml.toml"; const fs::path wall = f + ".new";
+        fs::remove_all(home); Store s; s.Open(home, "valley.toml", ""); s.Put(With(4)); s.Close(); fs::last_write_time(fresh, fs::file_time_type::clock::now() - std::chrono::minutes(9)); std::ofstream(a) << "game"; fs::last_write_time(a, fs::file_time_type::clock::now() - std::chrono::minutes(5));
+        fs::create_directories(wall); { Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == 4); } CHECK(!fs::exists(f));
+        { Store n; n.Open(home, "valley.toml", ""); n.Close(); } fs::remove(wall);
+        Store u; CHECK(Has(u.Open(home, "valley.toml", a)) == 4); u.Close(); CHECK(fs::exists(f));
+    }
+    {   // what cannot be read stays, with its copies, to be looked at
+        const std::string f = home + "/sites/valley.toml"; fs::remove_all(home); Store s; s.Open(home, "valley.toml", a); s.Put(With(1)); s.Put(With(2)); s.Close(); std::string why;
+        SaveSafely(f, "format = 2\n", &why); Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == -1); t.Close(); std::string text, from;
+        CHECK(LoadSafely(f + ".broken", &text, &from) && text == "format = 2\n" && fs::exists(f + ".broken.1"));
+    }
+    {   // it tries again although nothing changes, says it once, and what the game's save has stays apart from what came after
+        const std::string f = home + "/sites/valley.toml"; const fs::path wall = f + ".new"; fs::remove_all(home); Saved(a); Store s; s.Open(home, "valley.toml", a); s.Put(With(2));
+        fs::create_directories(wall); Saved(a); s.Mark(a, With(2)); s.Put(With(5)); CHECK(!s.Trouble().empty()); s.Again(); s.Again(); CHECK(s.Trouble().empty());
+        fs::remove(wall); s.Again(); s.Close(); CHECK(!fs::exists(f + ".spare"));
+        Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == 2); t.Put(With(5)); fs::create_directories(wall); Saved(b); t.Mark(b, With(5)); t.Close(); fs::remove(wall);      // and into another slot
+        Store u; CHECK(Has(u.Open(home, "valley.toml", a)) == 2); u.Close(); Store v; CHECK(Has(v.Open(home, "valley.toml", b)) == 5);
+    }
     fs::remove_all(ROOT);
     return Done();
 }

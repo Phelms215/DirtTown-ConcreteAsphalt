@@ -3,7 +3,9 @@
 #pragma once
 #include "drum.h"
 #include "site.h"
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,12 +26,14 @@ public:
     void Put(State now);                                           // the latest. Written every time
     bool Saved(const std::string& save) const;                     // has the game saved since, or into another slot? Then Mark it
     void Mark(const std::string& save, State now);
+    void Again();                                                  // every few seconds: what could not be written is tried once more
     void Close();
     std::string Trouble();                                         // what went wrong since it was last asked, for the log. "": nothing
 private:
     std::string NewFile() const, File() const;
     void Write();
-    std::string home, map, save, stamp;
+    std::string home, map, save, stamp, left;                      // left: the new game's file, until the save has its own
+    std::shared_ptr<std::atomic<bool>> failed = std::make_shared<std::atomic<bool>>(false);      // the last writing. Set where it is written
     Book book;
     bool open = false;
 };

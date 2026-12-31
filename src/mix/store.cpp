@@ -18,10 +18,6 @@ static fs::file_time_type Time(const std::string& f) {
     return e ? fs::file_time_type{} : t;
 }
 static std::string Stamp(const std::string& f) { return f.empty() ? "" : std::to_string((long long)Time(f).time_since_epoch().count()); }
-static void Remove(const std::string& f) {
-    std::error_code e;
-    for (const char* tail : { "", ".1", ".2", ".3" }) fs::remove(P(f + tail), e);
-}
 static std::string Safe(std::string s) {
     for (char& c : s) if (strchr("\\/:*?\"<>|", c) || (unsigned char)c < 32) c = '_';
     return s;
@@ -170,30 +166,30 @@ std::string Store::File() const {
 void Store::Write() {
     if (!open || home.empty()) return;
     book.stamp = stamp;
-    later([file = File(), all = std::make_shared<const Book>(book)] {
+    later([file = File(), left = left, failed = failed, all = std::make_shared<const Book>(book)] {
         std::string why;
-        if (!SaveSafely(file, Print(*all), &why)) Say("the concrete was not saved: " + why);
+        const bool ok = Keep(file, left, Print(*all), &why);
+        if (!failed->exchange(!ok) && !ok) Say("the concrete was not saved: " + why);
     });
 }
 State Store::Open(const std::string& h, const std::string& m, const std::string& s) {
     wait();
-    home = h; map = m; save = s; stamp = Stamp(s); book = {}; open = true;
+    home = h; map = m; save = s; stamp = Stamp(s); book = {}; left.clear(); *failed = false; open = true;
     if (home.empty()) return {};
     if (save.empty()) { Remove(NewFile()); Write(); return {}; }   // a new game starts with nothing, and says so: else its first save would find what a deleted one of that name left
 
-    const std::string own = File(), new_one = NewFile();
     // The first save of a new map may be the one the game makes while it closes. What we had then lies in the new game's file, and is
     // older than that save, but younger than anything an earlier game left under the same name
-    const bool first = There(new_one) && Time(new_one) <= Time(save) && (!There(own) || Time(own) <= Time(new_one));
-    const std::string& file = first ? new_one : own;
+    const std::string new_one = NewFile(), file = Latest(File(), new_one, save);
+    const bool first = file == new_one;
     std::string text, from, why, bad;
     Book read;
     if (LoadSafely(file, &text, &from)) {
         if (Read(text, &read, &why)) book.now = !first && read.stamp == stamp ? read.saved : read.now;
         else bad = "the file of the concrete could not be read: " + why;
     } else if (There(file)) bad = "the file of the concrete is damaged, and so are its copies";
-    if (!bad.empty()) { Say(bad); std::error_code e; fs::rename(P(file), P(file + ".broken"), e); }
-    if (first) Remove(new_one);
+    if (!bad.empty()) { Say(bad); Aside(file); }
+    if (first) left = new_one;
     book.saved = book.now;
     Write();
     return book.now;
@@ -206,10 +202,14 @@ void Store::Put(State now) {
 bool Store::Saved(const std::string& s) const { return open && !s.empty() && (s != save || Stamp(s) != stamp); }
 void Store::Mark(const std::string& s, State now) {
     if (!open) return;
-    const std::string left = save.empty() ? NewFile() : "";
+    if (save.empty()) left = NewFile();
     save = s; stamp = Stamp(s); book.now = std::move(now); book.saved = book.now;
     Write();
-    if (!left.empty()) later([left] { Remove(left); });
 }
-void Store::Close() { open = false; wait(); book = {}; }
+void Store::Again() { if (*failed) Write(); }
+void Store::Close() {
+    wait();
+    if (*failed) { Write(); wait(); }
+    open = false; book = {};
+}
 }
