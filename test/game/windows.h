@@ -22,8 +22,9 @@ inline BOOL SetEnvironmentVariableA(const char*, const char*) { return 1; }
 union LARGE_INTEGER { long long QuadPart; };
 inline BOOL QueryPerformanceCounter(LARGE_INTEGER* t) { t->QuadPart = std::chrono::steady_clock::now().time_since_epoch().count(); return 1; }
 inline BOOL QueryPerformanceFrequency(LARGE_INTEGER* per) { per->QuadPart = std::chrono::steady_clock::period::den; return 1; }
-struct MLApi; struct HandToolsApi; struct PlannerApi; struct EconomyApi;
+struct MLApi; struct HandToolsApi; struct PlannerApi; struct EconomyApi; struct ScenariosApi;
 const MLApi* MLBind();
 const HandToolsApi* HandToolsBind();
 const PlannerApi* PlannerBind();
 const EconomyApi* EconomyBind();
+const ScenariosApi* ScenariosBind();

@@ -1,6 +1,8 @@
 #include "work.h"
 #include "company.h"
 #include "forms.h"
+#include "jersey.h"
+#include "lines.h"
 #include "parts.h"
 #include "pieces.h"
 #include "trucks.h"
@@ -47,7 +49,7 @@ void Open() {
     fits = Model("stake_fits.mesh"); cut = Model("stake_cut.mesh");
     bars[0] = Model("rebar_100.mesh"); bars[1] = Model("rebar_200.mesh");
 }
-void LetGo() { since = ticks; trowel = {}; screed = {}; ghost.at = 0; }
+void LetGo() { if (site) lines::LetGo(); since = ticks; trowel = {}; screed = {}; ghost.at = 0; }
 
 // ---- how things are held
 static void Down(float* q, double pitch) { q[0] = (float)std::sin(pitch / 2); q[1] = q[2] = 0; q[3] = (float)std::cos(pitch / 2); }
@@ -61,6 +63,8 @@ HandGrip Grip(int kind) {
     }
     if (kind == pieces::SCREED) return { { 0, .7071068f, 0, .7071068f }, { { 0, .15f, .5f, 0 }, { 0, .15f, -.5f, 0 } }, { { 0, -1, 0, 0 }, { 0, -1, 0, 0 } } };
     if (kind == pieces::REMOTE) return { { 0, 0, 0, 1 }, { { .175f, .0f, .0f, 0 }, { -.175f, .0f, .0f, 0 } }, { { -1, 0, 0, 0 }, { 1, 0, 0, 0 } } };
+    if (kind == pieces::STRIPER) return { { 0, 0, 0, 1 }, { { .25f, .2f, -.3f, 0 }, { -.25f, .2f, -.3f, 0 } }, { { 0, -1, 0, 0 }, { 0, -1, 0, 0 } } };
+    if (kind == pieces::WHITE_PAINT || kind == pieces::YELLOW_PAINT) return { { 0, 0, 0, 1 }, { { .155f, -.05f, 0, 0 }, { -.155f, -.05f, 0, 0 } }, { { -1, 0, 0, 0 }, { 1, 0, 0, 0 } } };
     // boards and bars lie across the arms
     const bool board = kind < mix::SIZE_COUNT;
     const float half = board ? (float)mix::SIZES[kind].lng / 200 : kind == pieces::REBAR_100 ? .5f : 1.f;
@@ -218,6 +222,8 @@ void Held(int kind, HandHeld* h) {
     else if (kind == pieces::SCREED) Straighten(h);
     else if (kind == pieces::BAG) { if (!pieces::PutBack(h->work_pressed && Ready())) trucks::Bag(h); }
     else if (kind == pieces::REMOTE) trucks::Remote(h);
+    else if (kind == pieces::STRIPER) lines::Push(h);
+    else if (kind == pieces::WHITE_PAINT || kind == pieces::YELLOW_PAINT) lines::Pail(kind, h);
     else Bar(kind, h);
 }
 void Tick() {
@@ -225,7 +231,7 @@ void Tick() {
     if ((carried >= 0) != (was >= 0)) since = ticks;
     was = carried;
     if (!foot || carried >= 0 || at_barrow || (planner && planner->IsOpen()) || company::WindowOpen()) return;
-    if (!pieces::Empty(Ready()) && !trucks::Empty(Ready()) && !trucks::TakeRemote(Ready()) && !EmptyAtBar(Ready()) && !forms::Empty(Ready())) parts::Empty(Ready());
+    if (!pieces::Empty(Ready()) && !trucks::Empty(Ready()) && !trucks::TakeRemote(Ready()) && !jersey::Empty(Ready()) && !EmptyAtBar(Ready()) && !forms::Empty(Ready())) parts::Empty(Ready());
 }
 static void DrawBars(const mix::Bar& b, int model, bool plain) {
     double x, z, yaw = b.yaw;

@@ -11,7 +11,12 @@
 #include "../../src/pieces.h"
 #include "../../src/trucks.h"
 #include "../../src/work.h"
+#include "../../sdk/concrete.h"
 #include "../../third_party/economy/economy.h"
+#include "../../third_party/scenarios/scenarios.h"
+#include "../../src/jersey.h"
+#include "../../src/lines.h"
+#include "../../src/mix/file.h"
 #include <algorithm>
 #include <array>
 #include <set>
@@ -23,6 +28,7 @@
 #include <string>
 #include <windows.h>
 namespace fs = std::filesystem;
+extern "C" const ConcreteApi* ConcreteGet(int version);
 extern "C++" BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID);
 
 // ---- the stand-in
@@ -30,12 +36,14 @@ static const uintptr_t SITE = 77;
 struct Rock { game::Half h; Pose p; bool ours; };
 struct Mach { std::string name; double x, z, yaw; std::map<std::string, double> levers, rams; bool gone = false; double speed = 0, tip = 0; mix::Bed bed{}; double tilt = 0, rolls = 0; std::map<std::string, int> presses{}; double y = 100; bool held = false; std::map<std::string, double> joints{}; std::map<std::string, std::array<double, 3>> shift{}; };
 static Mach* hooked = nullptr; static double hook_pull = 0; static int unhooked = 0;      // what hangs on a crane
+struct Tied { uint32_t id; Mach* m[2]; double eye[2][3]; };         // a chain between two eyes. The second machine null: a crane's hook, over the first
+static std::vector<Tied> links; static std::map<std::string, std::vector<std::array<double, 3>>> eyes; static int pushes = 0; static size_t paid = 0;
 static std::set<std::string> held_keys;
 static Field* field;
 static std::vector<Rock> rocks;
 static std::vector<Mach*> machines;
 static int arms = -1;
-static double px = 0, pz = 0, facing = 0; static float down = -.7f;
+static double px = 0, pz = 0, py = 100.9, facing = 0; static bool key_clamp = false; static float down = -.7f;
 static bool key_e = false, key_r = false, key_g = false, seated = false;
 static std::string truck_card, truck_state, truck_key;              // the loader's own card
 static std::string card, state_, work_, turn_, toast, save_file;
@@ -54,10 +62,12 @@ static void Carry() {                                              // what is in
     Pose p{};
     float* axis[3] = { p.x, p.y, p.z };
     for (int k = 0; k < 3; k++) { axis[k][0] = (float)(m[k][0] * c + m[k][2] * s); axis[k][1] = m[k][1]; axis[k][2] = (float)(-m[k][0] * s + m[k][2] * c); }
-    p.at[0] = px + s * .8; p.at[1] = 100.75; p.at[2] = p.at[3] = pz + c * .8;
+    p.at[0] = px + s * .8; p.at[1] = py - .15; p.at[2] = p.at[3] = pz + c * .8;
     rocks[(size_t)arms].p = p;
 }
+static bool no_pack = false;                                       // our items are missing: the game does not know them, and leaves them off the map
 namespace game {
+bool Known(const MLApi*, const char* item) { return !no_pack || strncmp(item, "conc_", 5) != 0; }
 bool Init(const MLApi*, const char*, void (*d)(uintptr_t)) { draw = d; return true; }
 bool SiteFiles(uintptr_t, std::string* f, std::string* s, std::string* t) { *f = "maps/valley.toml"; *s = save_file; *t = "Valley"; return true; }
 bool Look(uintptr_t, float* h, float* yaw, float* pitch) { *h = 0; *yaw = (float)(-facing - PI); *pitch = down; return !seated; }
@@ -115,7 +125,7 @@ size_t Beds(uintptr_t) { return ::machines.size(); }
 uintptr_t BedOwner(uintptr_t, size_t i) { return Machine(SITE, i); }
 bool ReadBed(uintptr_t, size_t i, mix::Bed* out) { *out = ::machines[i]->bed; out->tilt = ::machines[i]->tilt; return out->nx > 0; }
 bool LayBed(uintptr_t, size_t i, const mix::Bed& b) { ::machines[i]->bed = b; return true; }
-bool SendBack(uintptr_t, size_t i) { ::machines.erase(::machines.begin() + (long)i); return true; }
+bool SendBack(uintptr_t, size_t i) { std::erase_if(links, [&](const Tied& l) { return l.m[0] == ::machines[i] || l.m[1] == ::machines[i]; }); ::machines.erase(::machines.begin() + (long)i); return true; }
 bool Make(uintptr_t, const char* item, const double at[3], double yaw, uintptr_t* m) { static std::vector<std::unique_ptr<Mach>> made; made.push_back(std::make_unique<Mach>(Mach{ item, at[0], at[2], yaw, {}, {} })); ::machines.push_back(made.back().get()); ::machines.back()->y = at[1]; *m = (uintptr_t)::machines.back(); return true; }
 // the test has no turned bodies: a body's middle is its machine's origin, moved up by the weight's middle
 bool Lies(uintptr_t, uintptr_t m, const double at[3], float kg, float, Lying* l) { CHECK(kg > 0); for (int i = 0; i < 3; i++) l->at[i] = at[i]; const float h = (float)((Mach*)m)->yaw / 2; l->turned[0] = l->turned[2] = 0; l->turned[1] = std::sin(h); l->turned[3] = std::cos(h); return true; }
@@ -126,12 +136,29 @@ bool Held(uintptr_t m) { return ((Mach*)m)->held; }
 bool Stir(uintptr_t, uintptr_t, const double[3], float, float) { return false; }
 void KeepHeld(uintptr_t) {}
 void ForgetHeld() { for (Mach* m : ::machines) m->held = false; }
-bool ChainAt(uintptr_t, const double eye[3], double, Chain* c) { if (!hooked) return false;
-    double high = 0;
-    for (const mix::Kind& k : parts::Kinds()) if (k.item == hooked->name) high = k.eye[1];
-    if (std::hypot(eye[0] - hooked->x, eye[1] - hooked->y - high, eye[2] - hooked->z) > .3) return false;
+static void EyeAt(const Tied& l, int e, double out[3]) {
+    const Mach* m = l.m[e] ? l.m[e] : l.m[0]; const double* k = l.eye[e], s = std::sin(m->yaw), c = std::cos(m->yaw);
+    out[0] = m->x + k[0] * c + k[2] * s; out[1] = m->y + k[1] + (l.m[e] ? 0 : 5); out[2] = m->z - k[0] * s + k[2] * c;
+}
+bool Speed(uintptr_t, uintptr_t, const double[3], float, float, double v[3], double w[3]) { for (int i = 0; i < 3; i++) v[i] = w[i] = 0; return true; }
+bool Push(uintptr_t, uintptr_t m, const double f[3], const double[3], double turn) { Mach& a = *(Mach*)m; CHECK(std::hypot(f[0], f[2]) < 1500 && f[1] == 0 && std::fabs(turn) < 1000); a.x += f[0] * 2e-5; a.z += f[2] * 2e-5; a.yaw += turn * 2e-5; pushes++; return true; }
+bool ChainOn(uintptr_t, size_t from, int eye, size_t to, int other, double length) {
+    CHECK(from < ::machines.size() && to < ::machines.size() && length >= .5);
+    Mach *a = ::machines[from], *b = ::machines[to];
+    CHECK(eyes[a->name].size() > (size_t)eye && eyes[b->name].size() > (size_t)other);
+    static uint32_t id = 100;
+    Tied l{ id++, { a, b }, {} }; for (int k = 0; k < 3; k++) { l.eye[0][k] = eyes[a->name][(size_t)eye][(size_t)k]; l.eye[1][k] = eyes[b->name][(size_t)other][(size_t)k]; }
+    double p[3], q[3]; EyeAt(l, 0, p); EyeAt(l, 1, q); CHECK(std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= length + 1e-6);      // or the game throws them about
+    links.push_back(l); return true;
+}
+bool ChainAt(uintptr_t, const double eye[3], double within, Chain* c) {
+    for (const Tied& l : links) for (int e = 0; e < 2; e++) { double p[3]; EyeAt(l, e, p); if (std::hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]) < within) { *c = {}; c->id = l.id; EyeAt(l, 1 - e, c->other); return true; } }
+    if (!hooked) return false;
+    bool at = false;                                               // by the eye it hangs on: the middle one
+    for (const mix::Kind& k : parts::Kinds()) if (k.item == hooked->name) { mix::Kind o = k; for (double& f : o.foot) f = 0; mix::Part p; p.foot[0] = hooked->x; p.foot[1] = hooked->y; p.foot[2] = hooked->z; p.yaw = hooked->yaw; const mix::Pos e = mix::Placed(o, p, k.eye); at = std::hypot(eye[0] - e.at[0], eye[1] - e.at[1], eye[2] - e.at[2]) < .3; }
+    if (!at) return false;
     *c = {}; c->pull = (float)hook_pull; return true; }
-bool ChainOff(uintptr_t, uint32_t) { hooked = nullptr; unhooked++; return true; }
+bool ChainOff(uintptr_t, uint32_t id) { if (std::erase_if(links, [&](const Tied& l) { return l.id == id; })) return true; hooked = nullptr; unhooked++; return true; }
 }
 namespace machine {
 bool Init(const MLApi*, const char*) { return true; }
@@ -208,7 +235,7 @@ static void HandTick() {
     if (arms >= 0) for (const Tool& o : tools) if (game::IsPiece(SITE, (size_t)arms, { o.t.half.x, o.t.half.y, o.t.half.z })) {
         HandGrip mine = o.t.grip;
         HandHeld h{};
-        h.site = SITE; memcpy(&h.at, &rocks[(size_t)arms].p, sizeof h.at); h.me[0] = px; h.me[1] = 100.9; h.me[2] = pz; h.look = down; h.grip = &mine;
+        h.site = SITE; memcpy(&h.at, &rocks[(size_t)arms].p, sizeof h.at); h.me[0] = px; h.me[1] = py; h.me[2] = pz; h.look = down; h.grip = &mine;
         h.work_pressed = key_e && !was_e; h.work_held = key_e; h.smooth_held = key_r;
         o.t.held(&h);
         for (int i = 0; i < 2; i++) for (int k = 0; k < 3; k++) CHECK(std::isfinite(mine.hand[i][k]) && std::fabs(mine.hand[i][k]) < 1.2f);
@@ -225,23 +252,33 @@ const MLApi* MLBind() {
     ml_api.version = 5; ml_api.Log = Log;
     ml_api.Subscribe = [](const char*, int, void* f) { tick = (void (*)(uintptr_t))f; return 1; };
     ml_api.KeyHeld = [](const char* mod, const char* n) { if (!strcmp(mod, "concrete")) return (int)held_keys.count(n); CHECK(!strcmp(mod, "dirttown_hand_tools")); return (int)(strcmp(n, "work") ? key_r : key_e); };
-    ml_api.KeyPressed = [](const char* mod, const char* n) { CHECK(!strcmp(mod, "concrete") && !strcmp(n, "load at the plant")); const bool k = key_g; key_g = false; return (int)k; };
+    ml_api.KeyPressed = [](const char* mod, const char* n) { CHECK(!strcmp(mod, "concrete") && (!strcmp(n, "load at the plant") || !strcmp(n, "barrier clamp"))); bool& down_ = n[0] == 'b' ? key_clamp : key_g; const bool k = down_; down_ = false; return (int)k; };
     ml_api.KeyName = [](const char*, const char*, char* out, int n) { snprintf(out, (size_t)n, "G"); return 1; };
     ml_api.Card = [](const MLCard* c) { truck_card = c->title; truck_state = c->state; truck_key = c->keys ? c->what[0] : ""; };
     ml_api.Setting = [](const char*, const char*, char*, int) { return 0; };
     ml_api.Toast = [](const char* t) { toast = t; toasts.push_back(t); };
-    ml_api.PlayerPos = [](uintptr_t, double* o) { o[0] = px; o[1] = 100.9; o[2] = pz; return 1; };
+    ml_api.PlayerPos = [](uintptr_t, double* o) { o[0] = px; o[1] = py; o[2] = pz; return 1; };
     ml_api.Session = [](int*) { return 0; };
     return &ml_api;
 }
 static std::vector<PlanPiece> plan;
 static unsigned plan_changes = 1;
+static double plan_fill = 0;
 static PlannerApi plan_api{};
+static PlanSection section{}; static PlanKind kind{}; static std::map<std::string, PlanKind> line_kinds; static int (*form_faces)(const PlanPiece*, PlanFace*, int) = nullptr; static std::string warned; static std::map<std::string, std::string> notes;
 const PlannerApi* PlannerBind() {
     plan_api.IsOpen = [] { return 0; };
     plan_api.Map = [] { return "valley"; };
     plan_api.Changes = [] { return plan_changes; };
-    plan_api.Option = [](const PlanPiece*, const char*) { return 3.; };
+    plan_api.version = PLANNER_API;
+    plan_api.Option = [](const PlanPiece*, const char* k) { return !strcmp(k, "spans") ? 1. : !strcmp(k, "ends") || !strcmp(k, "middle") ? 10. : !strcmp(k, "first") || !strcmp(k, "last") ? plan_fill : 3.; };
+    plan_api.Section = [](const PlanSection* x) { section = *x; return 1; };
+    plan_api.Tell = [](const PlanKind* k) { if (!strncmp(k->type, "concrete.line.", 14)) { CHECK(strlen(k->title) && strlen(k->about) > 20 && !strcmp(k->section, "concrete")); line_kinds[k->type + 14] = *k; } else kind = *k; return 1; };
+    plan_api.Form = [](const PlanForm* f) { form_faces = f->faces; return 1; };
+    plan_api.Ground = [](double x, double z) { return (double)game::Ground(SITE, x, z); };
+    plan_api.Warn = [](uint32_t, const char* t) { warned = t; };
+    plan_api.Note = [](uint32_t id, const char* k, char* out, int n) { const std::string& t = notes[std::to_string(id) + k]; snprintf(out, (size_t)n, "%s", t.c_str()); return (int)t.size(); };
+    plan_api.SetNote = [](uint32_t id, const char* k, const char* t) { notes[std::to_string(id) + k] = t; plan_changes++; };
     plan_api.Pieces = [](const char* type, PlanPiece* out, int most) { int n = 0; for (const PlanPiece& p : plan) if (!strncmp(p.type, type, strlen(type))) { if (out && n < most) out[n] = p; n++; } return n; };
     plan_api.Piece = [](uint32_t id, PlanPiece* out) { for (const PlanPiece& p : plan) if (p.id == id) { *out = p; return 1; } return 0; };
     plan_api.SetState = [](uint32_t id, int s) { for (PlanPiece& p : plan) if (p.id == id) p.state = s; plan_changes++; return 1; };
@@ -254,9 +291,12 @@ const EconomyApi* EconomyBind() {
     eco.Price = [](const char* i) { return !strcmp(i, "ready_mix") ? 160. : 220.; };
     eco.Charge = [](const char* i, double n, const char*) { const double d = n * eco.Price(i); if (d > money + 1e-6) return 0; money -= d; return 1; };
     eco.Item = [](const EconomyItem*) { return 1; }; eco.Counts = [](const char*) {}; eco.Measure = [](const char* m, double v) { measured[m] = v; };
-    eco.Tag = [](uintptr_t) { return 0u; };
+    eco.Tag = [](uintptr_t) { return 0u; }; eco.Paid = [](uintptr_t m) { CHECK(m); paid++; };
     return &eco;
 }
+
+static std::map<std::string, double (*)(uintptr_t, const ScenarioAsk*)> counts;
+const ScenariosApi* ScenariosBind() { static ScenariosApi a{ 1, [](const char*, const char* m, double (*c)(uintptr_t, const ScenarioAsk*)) { counts[m] = c; return 1; }, nullptr }; return &a; }
 
 static void Step(int n = 1) { while (n--) { Carry(); HandTick(); tick(SITE); draw(SITE); } }
 static void PressE() { key_e = true; Step(3); key_e = false; Step(3); }
@@ -277,7 +317,7 @@ int main(int n, char**) {
     std::ofstream(save_file) << "game";
     DllMain(nullptr, DLL_PROCESS_ATTACH, nullptr);
     Step(90);
-    CHECK(tools.size() == 48 && rocks.empty());
+    CHECK(tools.size() == 57 && rocks.empty());
 
     // a pile comes to rest and comes apart
     Mach pile{ "conc_boards_15cm", 12, 12, .3, {}, {} };
@@ -771,6 +811,232 @@ int main(int n, char**) {
     CHECK(forms::All().size() == boards_was + 4 && host::ground.Forms().size() == forms_was + 1 && Near(host::ground.Volume(), .3, 1e-5));
     Later(700); Step(400);
     CHECK(host::ground.Volume() == 0 && !host::ground.Slabs().empty());
+
+    // a whole bridge, from bank to bank: drawn up in Planner, and then set with a crane, part by part
+    {
+        CHECK(!strcmp(kind.type, "concrete.bridge") && kind.option_count == 5 && form_faces);
+        machines.clear(); money = 1e6; near_plant.x = -50; near_plant.z = 20; Step(60); toasts.clear();
+        const double cx = -50.3, cz = -44.9;                       // its middle. It runs along z
+        for (double x = cx - 7; x < cx + 7; x += .25) for (double z = cz - 14; z < cz + 14; z += .25) if (std::fabs(z - cz) > 5.9) mix::Raise(host::land, host::land.Cell(x, z), 2.25, 1);      // the banks, 2.25 m over the river
+        PlanPiece p{}; p.id = 900; strcpy(p.type, "concrete.bridge"); p.at[0] = cx; p.at[1] = 100; p.at[2] = cz; plan.push_back(p); plan_changes++; Step(120);
+        PlanFact facts[12]; PlanNeed needs[16]; static PlanFace faces[256];
+        const int nf = kind.facts(&p, facts, 12), nn = kind.needs(&p, needs, 16), nq = form_faces(&p, faces, 256);
+        CHECK(nf == 4 && !strcmp(facts[0].text, "10 m") && !strcmp(facts[1].text, "level") && !strcmp(facts[2].text, "on the ground"));
+        CHECK(nn == 7 && !strcmp(needs[0].item, "conc_footing") && needs[0].amount == 4 && nq > 40 && nq < 256);
+        section.check(); CHECK(warned.empty());
+        plan_fill = .45;                                           // the road is still to be filled up at both banks. A piece in the hand, its height is not kept yet
+        PlanPiece hand = p; hand.id = 0; kind.facts(&hand, facts, 12); CHECK(!strcmp(facts[1].text, "level") && !strcmp(facts[2].text, "fill 0.5 m"));
+        plan_fill = 0;
+        std::vector<std::unique_ptr<Mach>> parts_;
+        const auto bring = [&](const char* item, double side, double y, double along, double yaw, double kg) -> Mach& {
+            parts_.push_back(std::make_unique<Mach>(Mach{ item, cx + side, cz + along, yaw, {}, {} }));
+            Mach& m = *parts_.back(); m.y = y + 3; machines.push_back(&m); Step(20);
+            hang(m, cx + side, y + 1.5, cz + along, kg); CHECK(!m.held);      // it comes down in two steps
+            hang(m, cx + side, y, cz + along, kg); hooked = nullptr; Step(6);
+            if (!m.held) printf("  %s did not go up: %s\n", item, toasts.empty() ? "" : toasts.back().c_str());
+            return m;
+        };
+        Stand(cx - 8, cz, PI / 2);
+        for (double side : { -2., 2. }) for (double z : { -5., 5. }) { Mach& m = bring("conc_footing", side + .4, 100.05, z - .5, .1, 200); CHECK(m.held && Near(m.x, cx + side, 1e-3) && Near(m.z, cz + z, 1e-3) && Near(m.y, 99.98, .01)); }
+        CHECK(Said("The footing stands on its place in the plan"));
+        for (double side : { -2., 2. }) for (double z : { -5., 5. }) CHECK(bring("conc_abutment", side + .2, 100.6, z, z < 0 ? .2 : 2.9, 7000).held);
+        Mach& lone = bring("conc_deck_panel", 0, 102.1, -3.75, 0, 6800); CHECK(!lone.held);      // no beams yet: nothing to lie on
+        std::erase(machines, &lone);
+        for (double x : { -3.35, -.65, .65, 3.35 }) { Mach& m = bring("conc_beam_10m", x + .3, 101.4, .2, .03, 5200); CHECK(m.held && Near(m.x, cx + x, 2e-3) && Near(m.z, cz, 2e-3) && Near(m.y, 101.18, .01)); }
+        CHECK(Said("The beam lies on two abutments, and the chain is off"));
+        for (double z : { -3.75, -1.25, 1.25, 3.75 }) { Mach& m = bring("conc_deck_panel", .3, 102.2, z + .2, .05, 6800); CHECK(m.held && Near(m.y, 101.98, .01) && Near(m.z, cz + z, 2e-3)); }
+        for (double x : { -4.1, 4.1 }) for (double z : { -2.5, 2.5 }) CHECK(bring("conc_barrier", x, 102.4, z, 0, 2200).held);
+        const ConcreteApi* api = ConcreteGet(3);
+        ConcreteBridge b{}; ConcreteRoad road{};
+        CHECK(api && ConcreteGet(2) && ConcreteGet(4) == api && !ConcreteGet(5) && api->Bridges(SITE, &b, 1) == 1 && b.spans == 1 && b.panels == 4 && b.panels_of == 4 && b.hard == 0 && b.barriers == 4 && b.abutments == 4 && b.slabs == 0 && !b.open);
+        CHECK(api->Road(SITE, cx + 1, cz, 1e9, &road) && Near(road.high, 102.23, .01) && road.normal[1] > .999 && !road.surface && road.machine && !api->Road(SITE, cx + 1, cz, 101, &road) && !api->Road(SITE, cx + 6, cz, 1e9, nullptr));
+        // the slabs behind: they bed themselves in
+        const float was = game::Ground(SITE, cx, cz - 7);
+        for (double side : { -2., 2. }) for (double z : { -5.3, 5.3 }) { Mach& m = bring("conc_approach", side, 102.2, z, z < 0 ? 0 : PI, 5700); CHECK(m.held && Near(m.y + .2, 102.24, .02)); }
+        CHECK(Near(was, 102.25, .01) && game::Ground(SITE, cx, cz - 7) < 102.24 && game::Ground(SITE, cx, cz - 7) > 102.2 && Near(game::Ground(SITE, cx, cz - 8.6), 102.25, .01) && Near(game::Ground(SITE, cx + 4.3, cz - 7), 102.25, .01));
+        // concrete on top, out of a mixer truck that stands on the bank. What one panel does not hold runs on
+        Mach mixer{ "conc_mixer_truck", cx, 20, 0, {}, {} }; machines.push_back(&near_plant); machines.push_back(&mixer); Step(20);
+        Press(mixer, "fill"); Step(60 * 21); CHECK(Near(drum("conc_mixer_truck"), 7, 1e-3));
+        { const double* lip = pieces::figures.truck_lip; mixer.x = cx - lip[0]; mixer.z = cz - 3.2 - lip[2]; mixer.y = 102.3; }
+        const double in_ground = host::ground.Volume();
+        Press(mixer, "pour"); Step(60 * 100);
+        double on = 0; for (const mix::Part& q : parts::Keep()) if (q.item == "conc_deck_panel") on += q.m3;
+        CHECK(Near(on + drum("conc_mixer_truck"), 7, .01) && on > 3.5 && Near(host::ground.Volume(), in_ground, 1e-9) && Said("The deck is full here"));
+        mixer.z = cz + 2.5 - pieces::figures.truck_lip[2]; Press(mixer, "pour"); Step(60 * 60);
+        on = 0; for (const mix::Part& q : parts::Keep()) if (q.item == "conc_deck_panel") on += q.m3;
+        CHECK(Near(on, 4 * 1.3595, .01) && parts::Any());
+        machines.pop_back(); machines.pop_back(); game::drew.clear(); Step(1); CHECK(game::drew["wet_rough"] >= 4);
+        CHECK(plan.back().state == PLAN_PLANNED);
+        // it is kept as it is, and nothing falls before everything is in its place again
+        fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(14)); Step(70);
+        const size_t stood = parts::Keep().size();
+        tick(SITE + 1); for (const auto& m : parts_) { m->held = false; m->y += .2; } Step(200);
+        size_t held = 0; for (const auto& m : parts_) held += m->held;
+        CHECK(stood == 24 && parts::Keep().size() == stood && held == stood && Near(parts_[9]->y, 101.18, .01));
+        toasts.clear(); Later(700); Step(120);
+        CHECK(std::count_if(toasts.begin(), toasts.end(), [](const std::string& t) { return t.find("concrete on the deck is hard") != std::string::npos; }) == 1 && !parts::Any());
+        CHECK(api->Bridges(SITE, &b, 1) == 1 && b.open && b.hard == 4 && b.slabs == 4 && api->Road(SITE, cx, cz + 7, 1e9, &road) && road.surface && plan.back().state == PLAN_BUILT);
+        // a line across the deck, and a jersey barrier on it
+        {
+            py = 102.24 + .95; Stand(cx, cz - 4.5, 0); CHECK(pieces::TakeUp(pieces::STRIPER)); Step(5);
+            CHECK(card.find("Line striper") == 0 && work_ == "Hold and walk");
+            key_e = true; for (int i = 0; i < 250; i++) { pz += .02; Step(); } key_e = false; Step(3);
+            mix::State s; lines::Keep(&s); CHECK(s.paint.lines.size() == 1 && s.paint.lines[0].deck && s.paint.lines[0].way.Length() > 4.5);
+            game::drew.clear(); Step(1); CHECK(game::drew["line_white"] >= 1);
+            game::RemoveRock(SITE, (size_t)arms); py = 100.9;
+            const double l3[] = { cx, 102, cz - 5, cx, 102, cz + 5 }; const ConcreteStrip at{ l3, 2, 0, 0, 4.1, 1 };
+            CHECK(Near(api->Barriers(SITE, &at), 10, .3) && ConcreteGet(4)->Painted(SITE, &at) == 0);
+        }
+        px = cx; pz = cz; Step(30); CHECK(card != "Deck panel");   // nobody wants to read about it on every step
+        // a beam that lies under the deck does not come off. Sold, the deck falls and the rest stays
+        Mach* const beam = parts_[9].get(); CHECK(beam->name == "conc_beam_10m");
+        hooked = beam; hook_pull = 9.81 * 9000; Step(120); hooked = nullptr;
+        CHECK(beam->held && Said("Something stands on it"));
+        std::erase(machines, beam); Step(60);
+        held = 0; for (const auto& m : parts_) held += m->held && m.get() != beam;
+        CHECK(held == 4 + 4 + 3 + 4 && parts::Keep().size() == held && api->Bridges(SITE, &b, 1) == 1 && !b.open && b.panels == 0);
+        plan.clear(); plan_changes++; machines.clear(); Step(60);
+    }
+
+    // ---- jersey barriers: a bundle comes apart, the clamp and a chain set them in a row, and they are kept
+    {
+        std::string text, why; mix::Data d; CHECK(mix::ReadFile(host::folder + "concrete_models/figures.toml", &text) && mix::Parse(text, &d, &why));
+        const mix::Table* t = d.One("jersey"); CHECK(t);
+        for (const auto& [key, item] : { std::pair{ "eyes", "conc_jersey" }, { "clamp_eyes", "conc_barrier_clamp" } }) { const std::vector<double> v = t->Numbers(key); for (size_t i = 0; i + 2 < v.size(); i += 3) eyes[item].push_back({ v[i], v[i + 1], v[i + 2] }); }
+        CHECK(eyes["conc_jersey"].size() == 5 && eyes["conc_barrier_clamp"].size() == 3);
+        const double over = t->Number("clamp_over");
+        rocks.clear(); machines.clear(); links.clear(); toasts.clear(); paid = 0; hooked = nullptr;
+        const double bx = 50, bz = -45;
+        Mach bundle{ "conc_jersey_bundle", bx, bz, .5, {}, {} }; machines.push_back(&bundle);
+        bundle.y = 100.8; Stand(bx - 2, bz, PI / 2); CHECK(card == "Jersey barriers" && work_.empty());      // it still hangs
+        bundle.y = 100; Step(10); CHECK(work_ == "Cut the straps");
+        PressE(); Step(10);
+        CHECK(machines.empty() && rocks.size() == 4 && jersey::Standing().size() == 4);
+        for (const Rock& r : rocks) CHECK(Near(r.p.at[1], 100.411, .01) && Near(std::atan2(r.p.z[0], r.p.z[2]), .5, 1e-6));
+        game::drew.clear(); Step(1); CHECK(game::drew["jersey"] == 4);
+        CHECK(Near(std::hypot(rocks[0].p.at[0] - rocks[1].p.at[0], rocks[0].p.at[2] - rocks[1].p.at[2]), .64, 1e-3));
+
+        // one stands where the row begins
+        rocks.resize(2); rocks[0].p = host::Upright(bx, 100.405, bz - 20, 0); Step(10);
+        // the clamp on a crane's hook, over the other one
+        Mach crane{ "crane_truck", bx - 12, bz, 0, {}, {} }, clamp{ "conc_barrier_clamp", 0, 0, 0, {}, {} };
+        clamp.x = rocks[1].p.at[0]; clamp.z = rocks[1].p.at[2]; clamp.yaw = .5 + PI + .06; clamp.y = 101.5;      // the other way round, and not quite straight
+        machines = { &crane, &clamp };
+        links.push_back({ 1, { &clamp, nullptr }, { { eyes["conc_barrier_clamp"][0][0], eyes["conc_barrier_clamp"][0][1], eyes["conc_barrier_clamp"][0][2] }, {} } });
+        seated = true; machine::sits = (uintptr_t)&crane; Step(20);
+        CHECK(truck_card == "Barrier clamp" && truck_key.empty() && truck_state.find("Lower it over") == 0);
+        key_clamp = true; Step(3); CHECK(Said("There is no barrier under it") && rocks.size() == 2);
+        clamp.y = 100 + over; Step(10); CHECK(truck_key == "Grip it");
+        key_clamp = true; Step(40);
+        CHECK(Said("The clamp holds the barrier") && links.size() == 3 && rocks.size() == 1 && machines.size() == 3 && paid == 1);
+        Mach& b = *machines.back(); CHECK(b.name == "conc_jersey" && Near(b.y, 100, .01));
+        CHECK(truck_key == "Let it go" && truck_state.find("1.8 t") != std::string::npos);
+        game::drew.clear(); Step(1); CHECK(game::drew["clamp_pad"] == 4);
+        const auto both = [&](double x, double y, double z, double yaw) { b.x = clamp.x = x; b.z = clamp.z = z; b.yaw = yaw; clamp.yaw = yaw + PI; b.y = y; clamp.y = y + over + .05; Step(12); };
+        both(bx + .3, 101.2, bz - 16.8, .02);
+        key_clamp = true; Step(3); CHECK(Said("It is still in the air") && links.size() == 3);
+        // near the end of the row: it is shown where it goes, and a light push brings it there
+        game::drew.clear(); pushes = 0; Step(1); CHECK(game::drew["stake_cut"] + game::drew["stake_fits"] == 9 && pushes > 0);
+        for (int i = 0; i < 900; i++) { clamp.x = b.x; clamp.z = b.z; clamp.yaw = b.yaw + PI; Step(1); }
+        CHECK(std::hypot(b.x - bx, b.z - (bz - 20 + 3.006)) < .05 && std::fabs(b.yaw) < .18 && game::drew["stake_fits"] > 0);
+        both(bx + .08, 100.01, bz - 16.95, .01);
+        key_clamp = true; Step(200);
+        CHECK(Said("The clamp is open") && links.size() == 1 && rocks.size() == 1);      // it waits until the clamp is off
+        clamp.y = 103; Step(120);
+        CHECK(rocks.size() == 2 && machines.size() == 2 && Near(rocks[1].p.at[0], bx, 1e-3) && Near(rocks[1].p.at[2], bz - 20 + 3.006, 1e-3) && Near(rocks[1].p.at[1], 100.411, .01));
+        // with a chain: eyes on it first
+        machines.pop_back(); links.clear(); seated = false; machine::sits = 0;
+        rocks.push_back({ rocks[0].h, host::Upright(bx + 8, 100.405, bz, .3), true });
+        Stand(bx + 7, bz, PI / 2); CHECK(card == "Jersey barrier" && work_ == "Put lifting eyes on it, for a chain");
+        PressE(); Step(30); CHECK(machines.size() == 2 && rocks.size() == 2 && state_.find("Ready for a chain") == 0 && paid == 2);
+        Mach& c = *machines.back();
+        Step(400); CHECK(rocks.size() == 2);                       // nobody took it yet: it waits for the chain
+        links.push_back({ 2, { &c, nullptr }, { { 0, eyes["conc_jersey"][0][1], 0 }, {} } });
+        c.y = 102; Step(30); c.x = bx + .1; c.z = bz - 20 - 3.2; c.yaw = PI + .02; c.y = 100; Step(30);      // to the other end of the row, turned round
+        links.clear(); Step(120);
+        CHECK(rocks.size() == 3 && machines.size() == 1 && Near(rocks[2].p.at[2], bz - 23.006, 1e-3) && Near(rocks[2].p.at[0], bx, 1e-3));
+        // set down far from the others it stays just there
+        const ConcreteApi* api = ConcreteGet(4);
+        const double l[] = { bx - 4, 100, bz - 40, bx - 4, 100, bz + 40 }; const ConcreteStrip strip{ l, 2, 0, 0, -4, 1 };
+        CHECK(Near(api->Barriers(SITE, &strip), 9, .25));
+        ScenarioAsk ask{}; ask.size = sizeof ask; ask.metric = "concrete.barriers"; ask.contract = "test"; ask.line = l; ask.points = 2; ask.beside = -4;
+        CHECK(counts.size() == 2 && Near(counts["concrete.barriers"](SITE, &ask), 9, .25));
+        ask.beside = 4; CHECK(counts["concrete.barriers"](SITE, &ask) == 0);
+        ask.line = nullptr; CHECK(counts["concrete.barriers"](SITE, &ask) < 0 && counts["concrete.paint"](SITE, &ask) < 0 && api->Barriers(SITE + 1, &strip) < 0 && api->Painted(SITE, nullptr) < 0);
+        rocks.clear(); machines.clear(); Step(30);
+    }
+
+    // ---- lines: a road 60 m long, a planned center line, painted by hand, milled, and kept
+    {
+        const double x0 = -60.1, z0 = 16;
+        for (double x = x0 - 5; x < x0 + 5; x += .25) for (double z = z0; z < z0 + 60; z += .25) mix::Raise(host::land, host::land.Cell(x, z), .10, 8);
+        CHECK(line_kinds.size() == 6);
+        plan.clear();
+        const auto point = [&](uint32_t id, const char* type, double x, double z) { PlanPiece p{}; p.id = id; strcpy(p.type, type); p.at[0] = x; p.at[1] = 100; p.at[2] = z; plan.push_back(p); };
+        const auto stretch = [&](uint32_t id, const char* type, uint32_t a, uint32_t b) { PlanPiece p{}; p.id = id; strcpy(p.type, type); p.ends[0] = a; p.ends[1] = b; plan.push_back(p); };
+        point(1, "road.point", x0, z0 - 5); point(2, "road.point", x0, z0 + 65); stretch(3, "road.stretch", 1, 2); plan_changes++; Step(60);
+        // two clicks somewhere on the road: the line of the plan keeps its distance from the middle
+        PlanPiece in_hand{}; strcpy(in_hand.type, "concrete.line.double_yellow");
+        PlanPoint clicks[2] = { { x0 + .06, 0, z0 + 5 }, { x0 - .07, 0, z0 + 35 } }, way[64]; char say[96] = "";
+        const int n_way = line_kinds["double_yellow"].route(&in_hand, clicks, 2, way, 64, say, sizeof say);
+        CHECK(n_way == 2 && Near(way[0].x, x0, 1e-6) && Near(way[1].x, x0, 1e-6) && Near(way[1].z, z0 + 35, .01) && !strcmp(say, "30 m, 0.1 pails of yellow"));
+        point(11, "concrete.line.double_yellow", way[0].x, way[0].z); point(12, "concrete.line.double_yellow", way[1].x, way[1].z); stretch(13, "concrete.line.double_yellow", 11, 12); plan_changes++; Step(60);
+        PlanPiece p = plan.back(); PlanPoint path[256]; PlanNeed need[2]; PlanFact fact[4];
+        CHECK(line_kinds["double_yellow"].path(&p, 0, path, 256) > 2 && line_kinds["double_yellow"].path(&p, 1, path, 256) > 2 && line_kinds["double_yellow"].path(&p, 2, path, 256) == 0);
+        CHECK(line_kinds["double_yellow"].needs(&p, need, 2) == 1 && !strcmp(need[0].item, "conc_paint_yellow") && Near(need[0].amount, 30 * .2 * .4 / 120, 1e-3) && line_kinds["double_yellow"].facts(&p, fact, 4) == 2);
+        strcpy(p.type, "concrete.line.broken_white"); CHECK(line_kinds["broken_white"].path(&p, 2, path, 256) == 2 && line_kinds["broken_white"].path(&p, 3, path, 256) == 0);      // three dashes in 30 m
+        // the striper: next to the planned line it takes its kind, and follows it
+        const double l[] = { x0, 100, z0 + 5, x0, 100, z0 + 35 }; const ConcreteStrip strip{ l, 2, 0, 0, 0, 8 };
+        Stand(x0 + .2, z0 + 3.15, .05); CHECK(pieces::TakeUp(pieces::STRIPER)); Step(10);
+        CHECK(card == "Line striper: Yellow, double" && work_ == "Hold and walk" && state_.find("20.0 L of yellow") == 0);
+        key_e = true; for (int i = 0; i < 1500; i++) { pz += .02; px = x0 + .2 * std::cos(i * .01); Step(); } key_e = false; Step(3);
+        mix::State s; lines::Keep(&s);
+        const mix::paint::Stroke* mine = nullptr; for (const auto& o : s.paint.lines) if (!o.deck) mine = &o;
+        CHECK(mine && mine->kind == mix::paint::DOUBLE && mine->way.p.size() == 2 && Near(mine->way.Length(), 30, .6) && Near(mine->way.p[1].x, x0, .01));
+        Step(60); CHECK(plan.back().state == PLAN_BUILT && Near(ConcreteGet(4)->Painted(SITE, &strip), 100, 4));
+        game::drew.clear(); Step(1); CHECK(game::drew["line_yellow"] >= 2 && game::drew["line_yellow"] < 12);
+        for (const Tool& o : tools) if (o.id == "concrete.striper") { HandPose at; memcpy(&at, &rocks[(size_t)arms].p, sizeof at); game::drew.clear(); o.t.draw(SITE, &at, 1); o.t.draw(SITE, &at, 0); CHECK(game::drew["striper"] == 2); }
+        // R: the next one. Held: it does not follow any more
+        for (int i = 0; i < 3; i++) PressR();
+        CHECK(card == "Line striper: White edge line"); key_r = true; Step(40); key_r = false; Step(3); CHECK(Said("It goes where you push it") && card == "Line striper: White edge line");
+        Stand(x0 + 20, z0 + 3.5, 0); CHECK(work_.empty() && state_.find("Paint only holds on") == 0);
+        // an arrow
+        Stand(x0 - 2, z0 + 10, 0); for (int i = 0; i < 3; i++) PressR();
+        CHECK(card == "Line striper: Arrow, straight on" && work_ == "Hold to paint it");
+        key_e = true; Step(100); key_e = false; Step(3); s = {}; lines::Keep(&s); CHECK(s.paint.marks.size() == 1 && state_.find("There is an arrow already") == 0 && Near(s.paint.marks[0].z, z0 + 10 + 1.9 + 1.7, .02));
+        // put down, and a pail poured in
+        rocks.back().p = host::Upright(x0 - 2, 100.1 + .2163, z0 + 12, 0); arms = -1; Step(30);
+        const double had = [&] { mix::State q; lines::Keep(&q); return q.stripers.empty() ? -1. : q.stripers[0].liters[0]; }();
+        CHECK(Near(had, 20 - .3, .2));
+        Stand(x0 - 2, z0 + 10.6, 0); CHECK(pieces::TakeUp(pieces::WHITE_PAINT)); Step(20);
+        CHECK(card == "White road paint, 20 L" && work_ == "Pour it in"); PressE();
+        s = {}; lines::Keep(&s); CHECK(arms < 0 && s.stripers.size() == 1 && Near(s.stripers[0].liters[0], had + 20, 1e-6));
+        // milled across: the line is gone there, and the plan shows it again
+        for (double x = x0 - 2; x < x0 + 2; x += .25) for (double z = z0 + 15; z < z0 + 30; z += .25) mix::Lower(host::land, host::land.Cell(x, z), .05, 8);
+        Step(120); s = {}; lines::Keep(&s);
+        double left = 0; for (const auto& o : s.paint.lines) if (!o.deck) left += o.way.Length();
+        CHECK(Near(left, 15, 1) && plan.back().state == PLAN_PLANNED && Near(ConcreteGet(4)->Painted(SITE, &strip), 50, 5));
+        // kept
+        fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(16)); Step(70);
+        tick(SITE + 1); Step(200);
+        mix::State again; lines::Keep(&again);
+        CHECK(again.paint.lines.size() == s.paint.lines.size() && again.paint.marks.size() == 1 && again.stripers.size() == 1 && Near(again.stripers[0].liters[0], had + 20, .01) && Near(again.stripers[0].liters[1], s.stripers[0].liters[1], .01));
+        rocks.clear(); plan.clear(); plan_changes++; Step(60);
+    }
+
+    {   // sessions in which the item pack is missing. What is in the drum waits, it does not pile up, and it is there again with the pack. What was sold is gone
+        Mach mixer{ "conc_mixer_truck", 30, 30, 0, {}, {} }, second{ "conc_mixer_truck", 60, 30, 0, {}, {} }; machines = { &mixer, &second }; Stand(0, -9, 0); int at = 30;
+        const auto saves = [&] { std::ofstream(save_file) << "save " << ++at; fs::last_write_time(save_file, fs::file_time_type::clock::now() + std::chrono::minutes(at)); Step(70); };
+        tick(SITE + 1); Step(60); { std::vector<mix::Rig> v(2); for (int i = 0; i < 2; i++) { v[i].item = "conc_mixer_truck"; v[i].at[0] = 30 + 30 * i; v[i].at[1] = 100; v[i].at[2] = 30; v[i].load.m3 = 2.5 - i; v[i].load.age = 60; } trucks::Open(v); } Step(130); saves();
+        const auto loads = [&] { std::vector<double> v; for (const mix::Rig& r : trucks::Keep()) v.push_back(std::round(r.load.m3 * 100) / 100); std::sort(v.begin(), v.end()); return v; };
+        const auto waits = [&] { std::ifstream f(root / "concrete/sites/valley.toml"); const std::string t{ std::istreambuf_iterator<char>(f), {} }; size_t n = 0; for (size_t i = 0; (i = t.find("\n[[truck]]", i)) != std::string::npos; i++) n++; return n; };
+        tick(SITE + 2); Step(200); CHECK(loads() == std::vector<double>({ 1.5, 2.5 }));
+        no_pack = true; machines.clear(); for (int i = 0; i < 4; i++) { toasts.clear(); tick(SITE + 3 + i); Step(1500); CHECK(Said("They are kept") || Said("are kept for you")); CHECK(loads().empty()); saves(); CHECK(waits() == 2); }
+        no_pack = false; machines = { &mixer, &second }; tick(SITE + 7); Step(200); CHECK(loads() == std::vector<double>({ 1.5, 2.5 }));
+        machines = { &mixer }; tick(SITE + 8); Step(1500); saves(); CHECK(loads() == std::vector<double>({ 2.5 }) && waits() == 1);      // the pack is there and the truck is not
+        machines = { &mixer, &second }; tick(SITE + 9); Step(200); CHECK(loads().size() <= 2 && loads().back() == 2.5 && (loads().size() == 1 || loads()[0] == 0));
+        machines.clear(); Step(20);
+    }
 
     // no money, no concrete
     money = 100; Stand(0, -9, 0);

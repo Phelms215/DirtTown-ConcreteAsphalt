@@ -6,6 +6,33 @@
 - [ ] Boards and rebar at any angle: tap and hold `R`, a form that closes askew, its slab edge, a save from 0.1.1 with boards in it
 - [ ] Pump truck: legs lift it, the boom goes the right way, stops before the cab, folds up; the hose; a mixer truck at its hopper; into a form; the remote control
 - [ ] Bridge parts with a crane: footing, column, cap, the chain comes off; column form pumped full, stripped, the column stands; comes off again; saved and opened again
+- [ ] A bridge, nothing of it has been in the game yet:
+  - [ ] Abutment, beam with one chain and with two, panel, barrier, approach slab: each goes on, the chains come off, it stays
+  - [ ] **Driving over it**: pickup, loaded dump truck, excavator on tracks, on foot; slowly and fast; over the joints, the abutment and the slab behind it
+  - [ ] The same after saving and opening again
+  - [ ] Does the ground behind an abutment stay there
+  - [ ] Concrete on the deck from the hose and from the chute; does one see the bars through it; how it looks when it is hard
+  - [ ] The pump truck stands on a deck with its legs
+  - [ ] Planner: the bridge and its list, a footing goes to its place, the hologram goes when all is done
+  - [ ] Two bridges side by side
+  - [ ] On the map Barlow Fork: 10 + 15 + 10 m, and the crane from both of its places
+- [ ] Jersey barriers, nothing of it has been in the game yet:
+  - [ ] The bundle from the shop: lifted, on a truck, set down, straps cut: four stand, nothing jumps
+  - [ ] The clamp on a crane and on an excavator: does it hang straight, does it grip, **does the barrier hang quietly in it**, does it let go and come off
+  - [ ] One with a chain by the middle eye, and with two chains
+  - [ ] Near a row: the frame, does it come into line gently or does it swing, does it stand exactly there, a row in a bend
+  - [ ] Pushed by a truck; on a slope; on a bridge deck; on a flatbed
+  - [ ] A row of 100: does the game stutter; saved and opened again
+- [ ] Lines, nothing of it has been in the game yet:
+  - [ ] The striper: how it is picked up, pushed, how he holds the bars, up a slope
+  - [ ] Each line and arrow on new asphalt, on gray asphalt, on concrete and on a deck: **does it flicker, near and far off, does it float**
+  - [ ] Following a planned road, its bend, a planned line, a painted line; a stop bar square across
+  - [ ] Pails; out of paint; put down and picked up with the same paint in it
+  - [ ] Milled, dug up, paved over, dirt on it; taken off with the striper
+  - [ ] 1 km with four lanes: does the game stutter, with "write how long it takes into the log" on
+  - [ ] Planner: draw lines along a road, hologram, gone when painted
+  - [ ] Saved and opened again, also a save from 0.2
+  - [ ] A contract that asks for concrete.paint and concrete.barriers
 - [ ] The redrawn paver and grinder
 - [ ] Rebar in a form
 - [ ] Full, and poured on for a mound

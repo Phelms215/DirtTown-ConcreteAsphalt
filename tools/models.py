@@ -4,7 +4,7 @@ that folder's name. Metres, +x left, +y up, +z forward."""
 import os, sys
 import numpy as np
 from meshkit import Part, write_mesh
-import boards, bridge, machines, paving, pumper, sounds
+import boards, bridge, machines, paving, pumper, road, sounds
 from boards import BLACK, DARK, WOOD, WOOD2, PANEL, PLANK
 STRAP, PALLET = (60, 62, 66), (178, 140, 92)
 STAKES = {'cut': (225, 50, 35), 'fill': (50, 120, 240), 'fits': (70, 210, 90), 'edge': (60, 220, 255)}
@@ -109,8 +109,8 @@ def figures():
     for h, name in ((15, 'conc_boards_15cm'), (30, 'conc_boards_30cm'), (60, 'conc_plywood_60cm')):
         wide, layers = PILES[h]; all_ = [l for row in layers for l in row] * wide
         out += [(name, '%dx%d' % (h, l), all_.count(l)) for l in sorted(set(all_), reverse=True)]
-    out += [('conc_rebar', 'rebar_%d' % l, n) for l, n in BARS.items()] + [('conc_cement', 'cement_bag', BAGS), ('conc_float', 'float', 1), ('conc_screed', 'screed', 1)]
-    return t + bridge.figures() + ''.join('\n[[pile]]\nitem = "%s"\nboard = "%s"\ncount = %d\n' % o for o in out)
+    out += [('conc_rebar', 'rebar_%d' % l, n) for l, n in BARS.items()] + [('conc_cement', 'cement_bag', BAGS), ('conc_float', 'float', 1), ('conc_screed', 'screed', 1)] + road.PILES
+    return t + bridge.figures() + road.figures() + ''.join('\n[[pile]]\nitem = "%s"\nboard = "%s"\ncount = %d\n' % o for o in out)
 
 def main(models, store):
     for d in (models, store): os.makedirs(d, exist_ok=True)
@@ -131,14 +131,16 @@ def main(models, store):
     for i in (0, 1): save(models, f'crumbs_{i}', boards.flow, 51 + i, boards.CRUMBS)
     save(models, 'nothing', lambda p: p.box((0, 0, 0), (.0005,) * 3, DARK))
     for name, col in STAKES.items(): save(models, 'stake_' + name, lambda p: p.box((0, 0, 0), (.5, .5, .5), col))
+    road.models(save, models)
     with open(os.path.join(models, 'figures.toml'), 'w') as f: f.write(figures())
 
     ids = []; v = lambda a: '[' + ', '.join('%.4g' % x for x in a) + ']'
-    def item(name, title, shape, kg, *a, solid=None, middle=None, inertia=None, eye=None):
+    def item(name, title, shape, kg, *a, solid=None, middle=None, inertia=None, eye=None, eyes=()):
         got = save(store, name, shape, *a)
         if solid is None: w, h, l = got; solid, middle, inertia, eye = [((w, h / 2, l), (0, h / 2, 0))], (0, h / 2, 0), (w, h / 2, l), (w, h * .8, 0)
         if solid == 'given': solid = got
         text = ITEM.format(name=name, title=title, kg=kg, middle=v(middle), inertia=v(inertia), eye=v(eye), shape=''.join('  { box = %s, at = %s },\n' % (v(b), v(c)) for b, c in solid))
+        for n, e in enumerate(eyes): text += '\n' + text[text.index('[[recovery]]'):].split('\n\n')[0].rstrip().replace('at = ' + v(eye), 'at = ' + v(e)).replace('name = "lifting eye"', 'name = "lifting eye %d"' % (n + 2)) + '\n'
         with open(os.path.join(store, name + '.toml'), 'w') as f: f.write(text)
         ids.append(name)
     metres = lambda h: PILES[h][0] * sum(sum(r) for r in PILES[h][1]) / 100
@@ -152,7 +154,7 @@ def main(models, store):
     item('conc_screed', 'Screed, 2 m', lying(boards.screed, -boards.SOLE), 7, solid=[((.05, .09, 1.0), (0, .09, 0))], middle=(0, .05, 0), inertia=(.05, .08, 1.0), eye=(.02, .19, 0))
     machines.mixer(store); machines.trailer(store); pumper.pump(store); paving.paver(store); paving.grinder(store); ids.extend(('conc_mixer_truck', 'conc_mixer_trailer', 'conc_pump_truck', 'conc_paver', 'conc_grinder'))
     item('conc_batch_plant', 'Batch Plant, concrete and asphalt', machines.plant, 24000, solid='given', middle=(0, 2.2, 0), inertia=(7, 4, 3), eye=(2.9, 4.9, 0))
-    bridge.items(item)
+    bridge.items(item); road.items(item)
     sounds.make(store)
     with open(os.path.join(store, 'mod.toml'), 'w') as f: f.write(MOD.format(id=os.path.basename(os.path.abspath(store))) + ''.join(f'\n[[item]]\nid = "{n}"\nfile = "{n}.toml"\n' for n in ids))
 

@@ -124,6 +124,32 @@ if __name__ == '__main__':
         g = ground(-9, 9, -6, 6); up = [s('conc_footing')] + [put(s('conc_column'), (0, .45 + 2.5 * i, 0)) for i in (0, 1)] + [put(s('conc_cap'), (0, 5.45, 0))]
         one = [put(s(n), (x, 0, 0)) for n, x in (('conc_footing', -2.6), ('conc_column', -4.6), ('conc_cap', 3.4), ('conc_column_form', -6.2))]; print('bridge flicker', flicker(up)[:3], [n for n in ('conc_footing', 'conc_column', 'conc_cap', 'conc_column_form') if flicker([s(n)])])
         sheet(f'{OUT}/bridge.png', [draw([g] + up + one, (5, 4.5, 11), (-1, 2.4, 0)), draw([g] + up + one, (-9, 6.5, -7), (-1.5, 2.2, 0)), draw([g] + one, (-7.4, 4.4, 2.6), (-5.6, 1.6, 0)), draw([g] + one, (4.4, 2.4, 3.4), (3.4, .5, 0))])
+    if want('deck'):                                                            # the upper parts one by one, and a bridge of 10 and 15 m
+        g = ground(-9, 9, -9, 9); row = ('conc_abutment', 'conc_beam_10m', 'conc_deck_panel', 'conc_barrier', 'conc_approach', 'conc_column_short'); print('deck flicker', [(n, flicker([s(n)])[:2]) for n in row if flicker([s(n)])])
+        sheet(f'{OUT}/deck_parts.png', [draw([g, s(n)], e, at) for n, e, at in (('conc_abutment', (4, 3, 5), (0, .9, 0)), ('conc_abutment', (-3.5, 3.2, -4.5), (0, .9, 0)), ('conc_beam_10m', (4, 2, 7.5), (0, .4, 2)), ('conc_deck_panel', (6, 2.6, 4), (1, .1, 0)), ('conc_barrier', (2.4, 1.6, 3.6), (0, .4, .3)), ('conc_approach', (3.6, 2.4, 2.4), (0, 0, -1.3)))])
+        F, wet = [ground(-14, 14, -8, 0, y=5.52), ground(-14, 14, 0, 25, y=0), ground(-14, 14, 25, 33, y=5.52)], m('hard_rough'); X = (-2, 2); H = .45 + 2.5 + .766
+        H += 1.0                                                                # a column of 2.5 and one of 1 m on the pier
+        for x in X:
+            F += [put(s('conc_footing'), (x, 0, 10)), put(s('conc_column'), (x, .45, 10)), put(s('conc_column_short'), (x, 2.95, 10)), put(s('conc_cap'), (x, 3.95, 10))]
+            for z, yaw in ((0, 0), (25, 180)): F += [put(s('conc_footing'), (x, H - 1.2, z)), put(s('conc_abutment'), (x, H - .75, z), yaw), put(s('conc_approach'), (x, H + .85, z - .3 * np.cos(np.radians(yaw))), yaw)]
+        for x in (-3.35, -.65, .65, 3.35): F += [put(s('conc_beam_10m'), (x, H, 5)), put(s('conc_beam_15m'), (x, H, 17.5))]
+        for i in range(10):
+            F.append(put(s('conc_deck_panel'), (0, H + .8, 1.25 + 2.5 * i)))
+            if i < 7: F.append(put(wet, (0, H + 1.044, 1.25 + 2.5 * i), 0, (7.8, 1, 2.49)))
+        for i in range(4): F += [put(s('conc_barrier'), (x, H + 1.05, 2.5 + 5 * i)) for x in (-4.1, 4.1)]
+        sheet(f'{OUT}/deck.png', [draw(F, e, at) for e, at in (((22, 9, -6), (0, 3, 12)), ((3, 8.2, -9), (0, 4.6, 12)), ((14, 2.2, 12), (0, 4, 9)), ((-1.5, 7.3, 21), (1, 5.4, 12)))])
     if want('asphalt'):
         g = ground(-3, 9, -3, 3); F = [put(m(k), (i * 1.6, .06, 0), 0, (1.5, 1, 3)) for i, k in enumerate(('mix_hot', 'road_black', 'road_dark', 'road_gray', 'lump_black'))]
         two('asphalt', [g] + F, (6.2, 3.4, 4.6), (-.8, 2.2, -4.4), (3, 0, 0))
+    if want('road'):                                                            # barriers in a bend, the bundle, the clamp on one, the striper, its paint, and lines
+        g = ground(-9, 9, -9, 12); J = lambda x, z, yaw: put(m('jersey'), (x, 0, z), yaw); row = []; x, z, a = 2.0, -4.0, 0.
+        for i in range(5): row.append(J(x, z, a)); t0 = np.radians(a); a -= 7; t1 = np.radians(a); k = 1.5 + .0215; x += k * (np.sin(t0) + np.sin(t1)); z += k * (np.cos(t0) + np.cos(t1))
+        print('road flicker', [(n, flicker([s(n)])[:3]) for n in ('conc_jersey', 'conc_jersey_bundle', 'conc_barrier_clamp', 'conc_striper', 'conc_paint_white') if flicker([s(n)])])
+        pads = lambda d, y: [put(m('clamp_pad'), (sx * (.268 - d), y, sz * .7), 0 if sx > 0 else 180) for sx in (1, -1) for sz in (1, -1)]
+        grip = [J(0, 0, 0), put(s('conc_barrier_clamp'), (0, .20, 0))] + pads(.143, .36)
+        sheet(f'{OUT}/road_barriers.png', [draw([g] + row, (5.5, 1.9, -6.5), (1.6, .3, 1)), draw([g] + row, (-2.5, 2.4, 6), (2, .3, 1)), draw([g, s('conc_jersey')], (1.6, 1.3, 2.8), (0, .35, .6)), draw([g, s('conc_jersey_bundle')], (3.4, 2.2, 3.6), (0, .4, 0))])
+        sheet(f'{OUT}/road_clamp.png', [draw([g, s('conc_barrier_clamp')] + pads(0, .16), (1.6, 1.3, 1.9), (0, .4, 0)), draw([g] + grip, (1.8, 1.5, 2.6), (0, .55, 0)), draw([g] + grip, (.2, .7, 3.0), (0, .5, 0)), draw([g] + grip, (-2.2, .8, .3), (0, .5, 0))])
+        sheet(f'{OUT}/road_striper.png', [draw([g, s('conc_striper')], e, (0, .4, 0)) for e in ((1.7, 1.4, 1.8), (-1.5, 1.5, -1.9), (0, 1.1, 2.3))] + [draw([g, s('conc_paint_white'), put(s('conc_paint_yellow'), (1.3, 0, 0)), put(m('paint_yellow'), (-.9, .19, .3))], (1.6, 1.3, 2.0), (.3, .2, 0))])
+        B = (ground(-9, 9, -9, 20)[0], np.full((ground(-9, 9, -9, 20)[0].shape[0], 3), 62.)); L = lambda c, x, z0, z1, w: put(m('line_' + c), (x, .014, (z0 + z1) / 2), 0, (w, 1, z1 - z0))
+        F = [B] + [L('yellow', x, -9, 20, .10) for x in (-.1, .1)] + [L('white', x, -9, 20, .15) for x in (-7.05, 7.05)] + [L('white', x, z, z + 3, .10) for x in (-3.6, 3.6) for z in (-6, 6, 18)] + [put(m('arrow_' + n), (x, .014, z), yaw) for n, x, z, yaw in (('straight', -5.3, 2, 0), ('left', -1.8, 2, 0), ('right', -5.3, 7, 0), ('straight_left', -1.8, 7, 0), ('straight_right', 1.8, 2, 0))]
+        sheet(f'{OUT}/road_lines.png', [draw(F, (-3, 2.0, -7), (-2.5, 0, 4)), draw(F, (0, 14, -2), (-2, 0, 4))])

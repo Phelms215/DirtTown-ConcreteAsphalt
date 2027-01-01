@@ -1,7 +1,7 @@
 name = "Concrete & Asphalt"
-version = "0.2.1"
+version = "0.3.0"
 author = "Phelms215"
-description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and a pump truck. Set bridge footings, columns and caps. Haul hot asphalt in any dump truck, lay it with the paver, roll it, and grind it off again."
+description = "Stand up form boards in any shape, pour concrete into them, level and smooth it. With mixer trucks, a towed mixer and a pump truck. Build two-lane bridges with a crane, from footing to barrier, and drive over them. Paint the lines on a road and set jersey barriers. Haul hot asphalt in any dump truck, lay it with the paver, roll it, and grind it off again."
 loader = "4.0"
 requires = ["dirttown_hand_tools"]
 events = ["tick"]
@@ -20,6 +20,11 @@ help = "How long concrete stays good in a drum, and hot asphalt in a truck's bed
 name = "load at the plant"
 default = "G"
 help = "In a dump truck at a batch plant: loads hot asphalt, or gives cold asphalt and grindings back. Press it again to stop."
+
+[[setting]]
+name = "barrier clamp"
+default = "G"
+help = "In the seat of a crane or an excavator with the barrier clamp on its hook: grips the barrier under it, and lets it go."
 
 [[setting]]
 name = "rollers"

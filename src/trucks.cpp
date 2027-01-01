@@ -206,8 +206,17 @@ static void Out(Truck& t, double m3) {
     t.old = mix::Off(t.load, lasts) ? ground.sets : mix::Poured(t.load, lasts, ground.sets);
     t.coming += mix::Out(t.load, m3);
 }
+static bool OnDeck(const Truck& t, parts::Mouth* mouth) { return (t.sort == MIXER || t.sort == PUMP) && parts::DeckMouth(t.lip, mouth); }      // of a bridge, under the hose or the chute
 // What is on its way down lands. What finds no place goes back
 static const char* Land(Truck& t) {
+    if (parts::Mouth deck; OnDeck(t, &deck)) {
+        const char* full;
+        const double left = t.coming - parts::PourDeck(t.lip, t.coming, t.old, &full);
+        if (left > 1e-9) { if (t.load.m3 <= 0) t.load.age = t.was; t.load.m3 += left; }
+        t.coming = 0;
+        changes++;
+        return full;
+    }
     if (parts::Mouth mouth; t.sort == PUMP && parts::MouthAt(t.stream.edge, &mouth)) {
         const char* full;
         t.load.m3 += t.coming - parts::Pour(t.stream.edge, t.coming, t.old, &full);
@@ -231,6 +240,7 @@ static void Lands(Truck& t) {                                      // the ground
     const mix::At a = ground.CellAt(t.lip[0], t.lip[2]);
     const mix::Wet* w = ground.WetAt(a);
     const double y = w ? w->ground + w->m : mix::High(land, a);
+    if (parts::Mouth deck; OnDeck(t, &deck)) { memcpy(t.stream.on, deck.middle, sizeof t.stream.on); return; }
     if (parts::Mouth mouth; t.sort == PUMP && parts::MouthAt(t.stream.edge, &mouth)) { memcpy(t.stream.on, mouth.middle, sizeof t.stream.on); t.stream.on[1] = mouth.level; return; }
     t.stream.on[0] = t.lip[0]; t.stream.on[1] = std::isfinite(y) ? y : t.stream.edge[1] - 1; t.stream.on[2] = t.lip[2];
 }
@@ -250,10 +260,10 @@ static void Tells(Truck& t) {                                      // the driver
     if (sat && !t.sat) Say(t, off ? "The concrete is hard in the drum. A batch plant clears it out" : any ? Says("%.1f m3 of concrete in the drum, good for ", t.load.m3 + t.coming) + In(lasts - t.load.age) : "The drum is empty. Fill up at a batch plant");
     t.sat = sat;
     if (!sat) return;
-    const std::string drum = Says("%.1f m3 in the drum", t.load.m3 + t.coming), form = InForm(t);
+    const std::string drum = Says("%.1f m3 in the drum", t.load.m3 + t.coming), deck = parts::InForm(t.lip), form = deck.empty() ? InForm(t) : deck;
     if (t.fill) Card("Filling up", drum, nullptr);
     else if (t.pour) Card("Pouring", form.empty() ? "There is no form under the chute. " + drum : form + ", " + drum, nullptr);
-    else if (any && !off && !form.empty() && Speed(t) < .3) Card("The chute is over a form", form, nullptr);
+    else if (any && !off && !form.empty() && Speed(t) < .3) Card(deck.empty() ? "The chute is over a form" : "The chute is over the deck", form, nullptr);
 }
 static void Falls(Truck& t, bool flows, double takes) {            // what came out lands. takes: s until the first of it is down
     if (t.coming <= 0 || (flows && (ticks % BATCH || t.stream.clock - t.stream.began < takes))) return;
@@ -367,7 +377,8 @@ static void Lays(Truck& t) {
     double at[3];
     machine::Place(body, foot_, at);
     const double yaw = std::atan2(body.forward[0], body.forward[2]);
-    const char* why = Speed(t) > TOO_FAST_TO_LAY ? "Too fast to lay asphalt. Slow down" : ground.Under({ at[0], at[2], yaw, t.mat.wide / 2, .4 }) ? "There is wet concrete under the paver" : nullptr;
+    double deck;                                                   // the ground under a bridge is the river's, not the road's
+    const char* why = parts::RoadUnder(at[0], at[2], at[1] + .6, &deck) && deck > at[1] - 1 ? "The bridge has its own road surface. The asphalt ends where its slab begins" : Speed(t) > TOO_FAST_TO_LAY ? "Too fast to lay asphalt. Slow down" : ground.Under({ at[0], at[2], yaw, t.mat.wide / 2, .4 }) ? "There is wet concrete under the paver" : nullptr;
     if (why) {
         t.mat.rolling = false;
         if (ticks >= t.quiet) { Say(t, why); t.quiet = ticks + 240; }
@@ -427,7 +438,8 @@ static void Grinds(Truck& t) {
         const double foot_[3] = { 0, 0, pieces::figures.drum };
         double at[3];
         machine::Place(body, foot_, at);
-        off = mix::Grind(land, asphalt::hot, t.mill, at[0], at[2], std::atan2(body.forward[0], body.forward[2])) * mix::LUMPS;
+        double deck;
+        if (!parts::RoadUnder(at[0], at[2], at[1] + .6, &deck) || deck < at[1] - 1) off = mix::Grind(land, asphalt::hot, t.mill, at[0], at[2], std::atan2(body.forward[0], body.forward[2])) * mix::LUMPS;
         t.load.m3 += off;
         if (off > 0) { t.worked = true; changes++; }
     }
@@ -464,14 +476,16 @@ static void Moves(Truck& t, const machine::Part& body) {
         const double side = f.pump_foot[0] + f.pump_lean[0] * r.leg[i], pad[3] = { i & 1 ? -side : side, f.pump_foot[1] - f.pump_lean[1] * r.leg[i], f.pump_foot_z[i >> 1] };
         double w[3];
         machine::Place(body, pad, w);
-        const double g = game::Ground(site, w[0], w[2]);
+        double g = game::Ground(site, w[0], w[2]);
+        if (double deck; parts::RoadUnder(w[0], w[2], w[1] + .5, &deck) && !(g > deck)) g = deck;      // it stands on a bridge
         r.gap[i] = std::isfinite(g) ? w[1] - g : 9;
     }
     const auto floor = [&](double x, double z) {
         const double p[3] = { x, 0, z };
         double w[3];
         machine::Place(body, p, w);
-        const double g = game::Ground(site, w[0], w[2]);
+        double g = game::Ground(site, w[0], w[2]);
+        if (double deck; parts::RoadUnder(w[0], w[2], w[1] + 2, &deck) && !(g > deck)) g = deck;
         return std::isfinite(g) ? g - w[1] : -50;
     };
     const mix::PumpAsk a = t.boom.Step(f.boom, r, Levers(t), floor, 1 / 60.);
@@ -497,6 +511,7 @@ static void Hangs(Truck& t) {                                      // where the 
     if (folded) { x = t.top[0]; z = t.top[2]; down = .9; }         // tied up for the road
     double g = game::Ground(site, x, z);
     if (const mix::Wet* w = ground.WetAt(ground.CellAt(x, z))) g = w->ground + w->m;
+    if (double deck; parts::RoadUnder(x, z, t.top[1], &deck) && !(g > deck)) g = deck;
     if (std::isfinite(g)) down = std::clamp(t.top[1] - g - .12, .3, down);
     parts::Mouth mouth;
     for (const double by : { 0., .4, .8, 1.2, 1.6, 2., 2.4 }) {    // is the edge of a column form anywhere along it

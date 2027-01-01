@@ -17,12 +17,25 @@ conc_footing = "concrete"
 conc_column = "concrete"
 conc_cap = "concrete"
 conc_column_form = "concrete"
+conc_column_short = "concrete"
+conc_abutment = "concrete"
+conc_beam_10m = "concrete"
+conc_beam_15m = "concrete"
+conc_deck_panel = "concrete"
+conc_barrier = "concrete"
+conc_approach = "concrete"
+conc_jersey = "concrete"
+conc_jersey_bundle = "concrete"
+conc_barrier_clamp = "concrete"
+conc_striper = "hand_tools"
+conc_paint_white = "concrete"
+conc_paint_yellow = "concrete"
 
 [[job]]
 id = "curb_run"
 name = "Curb along the road"
 client = "Roads Department"
-text = "Pour a run of curb, no wider than three quarters of a metre. Where along the road is up to you."
+text = "Pour a run of curb, no wider than three quarters of a meter. Where along the road is up to you."
 mods = ["Concrete & Asphalt"]
 base = 500
 hours = 8
@@ -57,7 +70,7 @@ text = "Concrete pads, m2"
 from = 9
 to = 36
 step = 9
-each = 260
+each = 130
 material = 55
 
 [[job]]
@@ -79,7 +92,7 @@ text = "Asphalt laid, m2"
 from = 45
 to = 180
 step = 45
-each = 95
+each = 55
 material = 30
 
 [[job]]

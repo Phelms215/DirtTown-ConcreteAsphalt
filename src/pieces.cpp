@@ -1,6 +1,8 @@
 #include "pieces.h"
 #include "clock.h"
 #include "forms.h"
+#include "jersey.h"
+#include "lines.h"
 #include "mix/data.h"
 #include "mix/file.h"
 #include "parts.h"
@@ -37,26 +39,29 @@ static HandHalf Half(int kind, int nth) {
         { { .1757f, .0617f, .2513f }, { .1777f, .0817f, .2533f }, { .1797f, .0957f, .2717f } },
         { { .1063f, .0531f, .7167f }, { .1157f, .0627f, .7253f }, { .1213f, .0757f, .8017f } },
         { { .0507f, .0507f, .9013f }, { .0557f, .0557f, .9213f }, { .0657f, .0657f, .9907f } },
-        { { .1873f, .0887f, .1067f }, { .1893f, .0967f, .1097f }, { .1937f, .1033f, .1153f } } };
+        { { .1873f, .0887f, .1067f }, { .1893f, .0967f, .1097f }, { .1937f, .1033f, .1153f } },
+        { { .2063f, .2163f, .3023f }, { .2083f, .2183f, .3053f }, { .2113f, .2213f, .3093f } },
+        { { .1517f, .1907f, .1497f }, { .1577f, .1967f, .1557f }, { .1637f, .2027f, .1617f } },
+        { { .1547f, .1937f, .1527f }, { .1607f, .1997f, .1587f }, { .1667f, .2057f, .1647f } } };
     return OTHERS[kind - mix::SIZE_COUNT][nth];
 }
 static game::Half Size(int kind, int nth) { const HandHalf h = Half(kind, nth); return { h.x, h.y, h.z }; }
 static void Real(int kind, float out[3]) {                         // of the model
-    static const float OTHERS[][3] = { { .0102f, .0102f, 1 }, { .0102f, .0102f, .5f }, { .175f, .06f, .25f }, { .30f, .09f, .94f }, { .022f, .049f, 1 }, { .175f, .055f, .10f } };
+    static const float OTHERS[][3] = { { .0102f, .0102f, 1 }, { .0102f, .0102f, .5f }, { .175f, .06f, .25f }, { .30f, .09f, .94f }, { .022f, .049f, 1 }, { .175f, .055f, .10f }, { .2063f, .2163f, .3023f }, { .15f, .19f, .15f }, { .15f, .19f, .15f } };
     if (kind >= mix::SIZE_COUNT) { memcpy(out, OTHERS[kind - mix::SIZE_COUNT], 3 * sizeof(float)); return; }
     out[0] = (float)mix::SIZES[kind].high / 200; out[1] = (float)mix::Thick(kind) / 2; out[2] = (float)mix::SIZES[kind].lng / 200;
 }
 static float Kg(int kind) {
     if (kind < mix::SIZE_COUNT) return (float)mix::SIZES[kind].lng / 100 * (mix::SIZES[kind].high == 60 ? 5.7f : (float)mix::SIZES[kind].high * .2f);
-    static const float OTHERS[] = { 3.2f, 1.6f, 25, 4, 7, 3 };
+    static const float OTHERS[] = { 3.2f, 1.6f, 25, 4, 7, 3, 32, 28, 28 };
     return OTHERS[kind - mix::SIZE_COUNT];
 }
 static std::string Id(int kind) {
-    static const char* const OTHERS[] = { "rebar_200", "rebar_100", "cement_bag", "float", "screed", "remote" };
+    static const char* const OTHERS[] = { "rebar_200", "rebar_100", "cement_bag", "float", "screed", "remote", "striper", "paint_white", "paint_yellow" };
     return kind < mix::SIZE_COUNT ? Says("board_%d_%d", mix::SIZES[kind].high, mix::SIZES[kind].lng) : OTHERS[kind - mix::SIZE_COUNT];
 }
 std::string Title(int kind) {
-    static const char* const OTHERS[] = { "Rebar, 2 m", "Rebar, 1 m", "Cement, 25 kg", "Float", "Screed", "Pump remote" };
+    static const char* const OTHERS[] = { "Rebar, 2 m", "Rebar, 1 m", "Cement, 25 kg", "Float", "Screed", "Pump remote", "Line striper", "White road paint, 20 L", "Yellow road paint, 20 L" };
     if (kind >= mix::SIZE_COUNT) return OTHERS[kind - mix::SIZE_COUNT];
     const mix::Size s = mix::SIZES[kind];
     return Says("%s, %d cm high, %g m", s.high == 60 ? "Plywood" : "Form board", s.high, s.lng / 100.);
@@ -69,6 +74,7 @@ static int models[KINDS], form_models[mix::SIZE_COUNT], nothing = -1;
 static void Draw(int kind, int nth, const HandPose* at, int held) {
     Pose p;
     memcpy(&p, at, sizeof p);
+    if (kind == STRIPER) { lines::DrawStriper(p, Half(kind, nth).y, held != 0); return; }
     float real[3];
     Real(kind, real);
     const HandHalf h = Half(kind, nth);
@@ -94,7 +100,7 @@ template <int... I> static void Tell(int nth, std::integer_sequence<int, I...>) 
         const std::string id = "concrete." + Id(kind) + (nth ? "." + std::to_string(nth + 1) : "");
         HandTool t{};
         t.id = id.c_str();
-        t.word = kind < mix::SIZE_COUNT ? "wood" : kind == BAG ? "sack" : kind < BAG ? "iron" : "tool";
+        t.word = kind < mix::SIZE_COUNT ? "wood" : kind == BAG ? "sack" : kind >= WHITE_PAINT ? "pail" : kind < BAG ? "iron" : "tool";
         t.half = Half(kind, nth); t.kg = Kg(kind);
         t.grip = work::Grip(kind);
         t.held = held[kind * SIZES_EACH + nth]; t.draw = draw[kind * SIZES_EACH + nth]; t.let_go = LetGo;
@@ -134,6 +140,7 @@ static void ReadFigures() {
         two(t, "foot", figures.pump_foot); two(t, "foot_z", figures.pump_foot_z); two(t, "lean", figures.pump_lean);
     }
     parts::Know(d);
+    jersey::Know(d);
     for (const mix::Table* t : d.All("pile")) {
         Pile p;
         const std::string what = t->Text("board");
@@ -255,7 +262,7 @@ static void Stack(const char* item, const double at[3], double yaw) {      // si
     std::stable_sort(all.begin(), all.end(), [](int a, int b) { return Half(a, 0).z > Half(b, 0).z; });
     const auto of = [](int kind) { return Half(kind, made[kind]); };
     const int beside = all[0] == REBAR_200 ? 8 : all[0] < mix::SIZE_COUNT && mix::SIZES[all[0]].high == 60 ? 1 : 2;
-    const double lng = 2 * of(all[0]).z * (all[0] == BAG ? 2 : 1) + .06, wide = 2 * of(all[0]).x + .02, s = std::sin(yaw), c = std::cos(yaw);
+    const double lng = 2 * of(all[0]).z * (all[0] == BAG ? 2 : all[0] >= WHITE_PAINT ? 3 : 1) + .06, wide = 2 * of(all[0]).x + .02, s = std::sin(yaw), c = std::cos(yaw);
     double along = 0, up = .01, tall = 0;
     int slot = 0;
     for (int kind : all) {

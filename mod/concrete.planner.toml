@@ -1,0 +1,16 @@
+# What Planner calls the parts of a bridge and the paint for lines, and about what one costs. The Economy mod's own prices go before these.
+# The names and prices are those of concrete.prices.toml: test/bridge.cpp looks whether they still are.
+# What can be planned, and all the sums, come from the mod itself: src/crossing.cpp.
+[items]
+conc_footing = ["Bridge footing", 1400]
+conc_column = ["Bridge column, 2.5 m", 1900]
+conc_column_short = ["Bridge column, 1 m", 900]
+conc_cap = ["Bridge cap, 3.6 m", 3200]
+conc_abutment = ["Bridge abutment, 4 m", 4200]
+conc_beam_10m = ["Bridge beam, 10 m", 5800]
+conc_beam_15m = ["Bridge beam, 15 m", 8900]
+conc_deck_panel = ["Bridge deck panel", 2900]
+conc_barrier = ["Bridge barrier, 5 m", 750]
+conc_approach = ["Bridge approach slab", 2300]
+conc_paint_white = ["White road paint, 6 pails", 420]
+conc_paint_yellow = ["Yellow road paint, 6 pails", 440]

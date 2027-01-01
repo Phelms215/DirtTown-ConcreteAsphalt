@@ -4,7 +4,10 @@
 #include "asphalt.h"
 #include "clock.h"
 #include "company.h"
+#include "crossing.h"
 #include "forms.h"
+#include "jersey.h"
+#include "lines.h"
 #include "parts.h"
 #include "pieces.h"
 #include "road.h"
@@ -24,6 +27,7 @@ static mix::State Now() {
     s.boards = forms::All(); s.site = ground.Keep(); s.rigs = trucks::Keep();
     asphalt::Keep(&s);
     s.parts = parts::Keep(); s.pallets = pieces::Keep();
+    lines::Keep(&s);
     return s;
 }
 static void OpenMap(uintptr_t s, const std::string& file, const std::string& save) {
@@ -37,6 +41,9 @@ static void OpenMap(uintptr_t s, const std::string& file, const std::string& sav
     trucks::Open(was.rigs);
     parts::Open(was.parts);
     road::Open();
+    crossing::Open();
+    jersey::Open();
+    lines::Open(was);
     work::Open();
 }
 static void CloseMap() {
@@ -45,7 +52,7 @@ static void CloseMap() {
     site = 0;
     store.Close();
 }
-static unsigned Loads() { return trucks::Changes() + asphalt::Changes() + parts::Changes() + pieces::Changes(); }
+static unsigned Loads() { return trucks::Changes() + asphalt::Changes() + parts::Changes() + pieces::Changes() + lines::Changes(); }
 static void Files(uintptr_t s) {                                   // often while something is going on, now and then while concrete only gets older
     static unsigned wrote = 0, was_ground = 0, was_trucks = 0;
     static size_t was_boards = 0;
@@ -57,8 +64,9 @@ static void Files(uintptr_t s) {                                   // often whil
         wrote = ticks; was_ground = ground.changes; was_trucks = Loads(); was_boards = forms::All().size();
     }
     std::string f, save, title;
-    if (ticks % 15 == 0 && game::SiteFiles(s, &f, &save, &title) && store.Saved(save)) store.Mark(save, Now());
-    if (ticks % 300 == 0) store.Again();
+    if (ticks % 15 == 0 && game::SiteFiles(s, &f, &save, &title) && store.Saved(save)) { lines::Fresh(); store.Mark(save, Now()); }
+    if (ticks % 60 == 30) store.Again();
+    if (const std::string note = store.Note(); !note.empty()) ml->Log(MOD, "%s", note.c_str());
     if (const std::string trouble = store.Trouble(); !trouble.empty()) {
         ml->Log(MOD, "%s", trouble.c_str());
         ml->Toast("Wet concrete, hot asphalt and what is in the trucks could not be saved");
@@ -75,6 +83,7 @@ static void Tick(uintptr_t s) {
         if (!Join()) { ml->Log(MOD, "off: it needs the mod Hand Tools"); ml->Toast("Concrete & Asphalt is off: it needs the mod Hand Tools"); api::on = false; return; }
         pieces::Join();
         wet::Join();
+        api::Join();
     }
     if (ml->Session(nullptr)) {                                    // the players' maps would drift apart
         static bool said = false;
@@ -99,7 +108,7 @@ static void Tick(uintptr_t s) {
     if (ticks < SETTLED) return;
     if (ticks % 60 == 0) Settings();
     static constexpr struct { const char* of; void (*tick)(); } PARTS[] = {
-        { "pieces", pieces::Tick }, { "forms", forms::Tick }, { "wet", wet::Tick }, { "parts", parts::Tick }, { "trucks", trucks::Tick }, { "asphalt", asphalt::Tick }, { "work", work::Tick }, { "road", road::Tick } };
+        { "pieces", pieces::Tick }, { "forms", forms::Tick }, { "wet", wet::Tick }, { "parts", parts::Tick }, { "trucks", trucks::Tick }, { "asphalt", asphalt::Tick }, { "work", work::Tick }, { "road", road::Tick }, { "crossing", crossing::Tick }, { "jersey", jersey::Tick }, { "lines", lines::Tick } };
     tick_clock.Lap("look");
     for (const auto& part : PARTS) { part.tick(); tick_clock.Lap(part.of); }
     Files(s); tick_clock.Lap("files");
@@ -114,6 +123,8 @@ static void Draw(uintptr_t s) {
     trucks::Draw(); draw_clock.Lap("trucks");
     parts::Draw(); draw_clock.Lap("parts");
     work::Draw(); draw_clock.Lap("work");
+    jersey::Draw(); draw_clock.Lap("jersey");
+    lines::Draw(); draw_clock.Lap("lines");
     draw_clock.Stop();
 }
 

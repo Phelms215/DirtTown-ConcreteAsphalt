@@ -11,6 +11,7 @@ static const char* const ROADS = "road_m";
 static const char* const CURBS = "curb_m";
 static const char* const LOTS = "asphalt_m2";
 bool Playing() { return economy && economy->Founded(); }
+void Paid(uintptr_t machine) { if (economy && machine) economy->Paid(machine); }
 
 void Join() {
     economy = EconomyBind();

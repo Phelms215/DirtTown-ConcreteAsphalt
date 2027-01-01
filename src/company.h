@@ -13,6 +13,7 @@ void Slabs(double m2);                                             // finished c
 void Curbs(double m);
 void Asphalt(double m2);                                           // all of it that lies open on this map, whoever laid it
 bool Playing();
+void Paid(uintptr_t machine);                                      // one we made ourselves costs nothing
 void Roads(double m);                                              // metres of road that are built
 // What a truck has in it goes along to another map
 void Keep(uintptr_t machine, double m3, double age);

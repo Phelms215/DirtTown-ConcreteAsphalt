@@ -24,6 +24,7 @@ python3 tools/models.py build/concrete/concrete_models build/concrete_asphalt_it
 [ -d mod/items ] && cp -r mod/items/. build/concrete_asphalt_items/official/concrete_asphalt/
 sed -e 's/^name = .*/name = "Concrete \& Asphalt, station items"/' -e 's/^description = .*/description = "The boards, tools, mixers, the paver and the grinder at the station. Belongs to Concrete \& Asphalt."/' -e '/^requires/d' -e '/^events/,$d' mod/mod.toml > build/concrete_asphalt_items/mod.toml
 ! grep -hE '^id = ".*_[0-9]+"' build/concrete_asphalt_items/official/concrete_asphalt/mod.toml || { echo "the game refuses items whose name ends in _ and digits"; exit 1; }
+[ "$(grep -c '^\[\[item\]\]' "build/concrete_asphalt_items/official/concrete_asphalt/mod.toml")" -le 32 ] || { echo "the game takes 32 items in one pack: split it with shared/tools/packs.py"; exit 1; }
 python3 - <<'P'
 import glob, sys, tomllib      # one number out of its range and the game leaves out the whole pack, with a line in its own log only
 bad = [(f, r['name'], r['rate_deg']) for f in glob.glob('build/concrete_asphalt_items/official/*/*.toml')

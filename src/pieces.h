@@ -5,7 +5,7 @@
 #include "mix/pump.h"
 
 namespace pieces {
-enum { REBAR_200 = mix::SIZE_COUNT, REBAR_100, BAG, FLOAT, SCREED, REMOTE, KINDS };      // before them: the boards, by their size
+enum { REBAR_200 = mix::SIZE_COUNT, REBAR_100, BAG, FLOAT, SCREED, REMOTE, STRIPER, WHITE_PAINT, YELLOW_PAINT, KINDS };      // before them: the boards, by their size
 struct Figures {                                                   // where things are on the models, from tools/models.py
     double truck_lip[3], truck_post[3], screed, trailer_lip[3], trailer_mouth[3], trailer_empty = 70, blade[3], pitch = 35, sole = -.045, grip[3];
     double hopper[3] = { 0, 1.2, 3 }, heap[3] = { 1.4, .9, 1.1 }, drum = 0, belt[3] = { 0, 3, 8 }, belt_post[3] = { 0, 2, 3 };      // of the paver: the middle of its hopper's floor, and half of what lies in it when it is full. Of the grinder: the drum, the end of the belt and its foot

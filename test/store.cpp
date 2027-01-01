@@ -9,8 +9,8 @@ namespace fs = std::filesystem;
 static const fs::path ROOT = fs::temp_directory_path() / "concrete_test";
 static int minute = 0;
 static void Saved(const std::string& f) {                          // the game writes its save, each later than the one before
-    std::ofstream(f) << "game";
-    fs::last_write_time(f, fs::file_time_type::clock::now() + std::chrono::minutes(++minute));
+    std::ofstream(f) << "game " << ++minute;                       // no two saves are the same
+    fs::last_write_time(f, fs::file_time_type::clock::now() + std::chrono::minutes(minute));
 }
 static State With(double m3) { State s; Rig r; r.item = "conc_mixer_truck"; r.at[0] = 3; r.load.m3 = m3; r.load.age = 7; s.rigs.push_back(r); return s; }
 static double Has(const State& s) { return s.rigs.empty() ? -1 : s.rigs[0].load.m3; }
@@ -101,7 +101,7 @@ int main() {
         CHECK(r.now.hauls.size() == 2 && r.now.hauls[0].item == "hauler_2" && Near(r.now.hauls[0].m3, 11.5) && !r.now.hauls[0].back && r.now.hauls[1].back);
         k.now.pallets = { { { 5, 16.4, -3 }, 9 } }; CHECK(Read(Print(k), &r, &why) && Print(r) == Print(k) && r.now.pallets.size() == 1 && r.now.pallets[0].left == 9 && r.now.pallets[0].at[2] == -3 && r.saved.pallets.empty()); k.now.pallets.clear();
         k.now.asphalt = {}; k.now.hauls.clear(); k.now.grindings = 0;
-        CHECK(!Read("format = 2\n", &r, &why) && !Read("[[wet", &r, &why));
+        CHECK(!Read("a = 2\n", &r, &why) && !Read("[[wet", &r, &why));
         const char* odd = "format = 1\n[[wet]]\nat = [1]\n[[wet]]\nat = [1, 2]\nm = [1, 2]\nage = [1]\nground = [5]\nfinish = \"00\"\n"
             "[[wet]]\nat = [1, 2]\nm = [-1, 0.1]\nage = [1]\nground = [5, 5]\nfinish = \"00\"\n[[wet]]\nat = [1, 2]\nm = [0.1]\nage = [1]\nground = [5]\nfinish = \"9\"\n"
             "[[board]]\nsize = \"15x7\"\n[[board]]\nsize = \"15x50\"\nside = 9\n[[slab]]\nid = 0\n[[slab]]\nid = 4\n[[slab_row]]\nslab = 9\nat = [1, 1]\nlook = \"00\"\n"
@@ -131,7 +131,7 @@ int main() {
         t.Close();
         for (const char* tail : { "", ".1", ".2", ".3" }) std::ofstream(f + tail, std::ios::trunc) << "rubbish";
         Store u;
-        CHECK(Has(u.Open(home, "valley.toml", a)) == -1 && !u.Trouble().empty() && u.Trouble().empty() && fs::exists(f + ".broken"));
+        CHECK(Has(u.Open(home, "valley.toml", a)) == 4 && !u.Trouble().empty() && u.Trouble().empty() && fs::exists(f + ".broken"));
     }
     {   // no folder to write in
         std::ofstream(ROOT / "file") << "x";
@@ -146,7 +146,7 @@ int main() {
     }
     {   // the disk refuses the first save of a new map: nothing is lost, and no other game gets it
         const std::string f = home + "/sites/valley.toml", fresh = home + "/sites/new-valley.toml.toml"; const fs::path wall = f + ".new";
-        fs::remove_all(home); Store s; s.Open(home, "valley.toml", ""); s.Put(With(3)); fs::create_directories(wall); std::ofstream(a) << "game"; s.Mark(a, With(3)); s.Close();
+        fs::remove_all(home); Store s; s.Open(home, "valley.toml", ""); s.Put(With(3)); fs::create_directories(wall); std::ofstream(a) << "game " << ++minute; s.Mark(a, With(3)); s.Close();
         CHECK(!fs::exists(f));
         { Store n; CHECK(Has(n.Open(home, "valley.toml", "")) == -1); n.Put(With(9)); n.Close(); }      // another game on that map, never saved
         { Store o; Saved(b); fs::last_write_time(b, fs::last_write_time(fresh) - std::chrono::hours(1)); CHECK(Has(o.Open(home, "valley.toml", b)) == -1); o.Close(); }
@@ -156,15 +156,15 @@ int main() {
     }
     {   // the same when the game saved while it closed, so that the next start has to move it
         const std::string f = home + "/sites/valley.toml", fresh = home + "/sites/new-valley.toml.toml"; const fs::path wall = f + ".new";
-        fs::remove_all(home); Store s; s.Open(home, "valley.toml", ""); s.Put(With(4)); s.Close(); fs::last_write_time(fresh, fs::file_time_type::clock::now() - std::chrono::minutes(9)); std::ofstream(a) << "game"; fs::last_write_time(a, fs::file_time_type::clock::now() - std::chrono::minutes(5));
+        fs::remove_all(home); Store s; s.Open(home, "valley.toml", ""); s.Put(With(4)); s.Close(); fs::last_write_time(fresh, fs::file_time_type::clock::now() - std::chrono::minutes(9)); std::ofstream(a) << "game " << ++minute; fs::last_write_time(a, fs::file_time_type::clock::now() - std::chrono::minutes(5));
         fs::create_directories(wall); { Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == 4); } CHECK(!fs::exists(f));
         { Store n; n.Open(home, "valley.toml", ""); n.Close(); } fs::remove(wall);
         Store u; CHECK(Has(u.Open(home, "valley.toml", a)) == 4); u.Close(); CHECK(fs::exists(f));
     }
     {   // what cannot be read stays, with its copies, to be looked at
         const std::string f = home + "/sites/valley.toml"; fs::remove_all(home); Store s; s.Open(home, "valley.toml", a); s.Put(With(1)); s.Put(With(2)); s.Close(); std::string why;
-        SaveSafely(f, "format = 2\n", &why); Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == -1); t.Close(); std::string text, from;
-        CHECK(LoadSafely(f + ".broken", &text, &from) && text == "format = 2\n" && fs::exists(f + ".broken.1"));
+        SaveSafely(f, "a = 2\n", &why); Store t; CHECK(Has(t.Open(home, "valley.toml", a)) == -1); t.Close(); std::string text, from;
+        CHECK(LoadSafely(f + ".broken", &text, &from) && text == "a = 2\n" && fs::exists(f + ".broken.1"));
     }
     {   // it tries again although nothing changes, says it once, and what the game's save has stays apart from what came after
         const std::string f = home + "/sites/valley.toml"; const fs::path wall = f + ".new"; fs::remove_all(home); Saved(a); Store s; s.Open(home, "valley.toml", a); s.Put(With(2));

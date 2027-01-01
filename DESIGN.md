@@ -32,8 +32,13 @@ Boards, tools, rebar and bags are never vehicles. No menus of "press here, then 
 - Pump truck: `mix::Pump` decides what the levers may do (no arm before the legs stand, nothing into the truck, the cab or the ground) and folds it up. `trucks.cpp` drives the rams with that. The hose is not a body: the mod draws it, and its end is where the concrete comes out. Its hopper is filled by a mixer truck whose chute hangs over it, by itself, because nobody can sit in both.
 
 ## Parts of a bridge
-- What there is, is data (`tools/bridge.py` writes `[[part]]` and `[[part_seat]]` into `figures.toml`; other mods say `AddPart`). A part goes onto a type of seat and has seats of its own. A beam is one more row with `onto = ["beam"]`, a deck one more after that.
+- What there is, is data (`tools/bridge.py` writes `[[part]]` and `[[part_seat]]` into `figures.toml`; other mods say `AddPart`). A part goes onto a type of seat and has seats of its own. Beams and barriers have two feet and lie on two seats. A panel of deck goes onto no seat but onto a span, which is worked out from the beams (`mix/bridge.h`).
 - They are machine items without wheels, so a crane lifts them with the game's own chain, and they do not count toward the 20 machines. One that stands is held (`game::Hold`), not joined. What stands is in our own save, and is put up again after loading.
+- A pier is two of the old caps 4 m apart, so old saves and the cap's seats stay as they are. An end is two abutments 4 m apart. No part is heavier than 8 t.
+- One drives on the parts' own boxes: a wheel of the game rolls on any body, and one that is held does not give way. The box of a deck panel is as high as the road will be from the first moment, and its concrete is only drawn, so nothing changes under a wheel when it sets. That concrete is in `Part::m3`, not in the ground: a cell of ground has one height, and here that is the river's.
+- All parts of one line are worked out from the first footing: the others go exactly 4, 10 or 15 m from it. `test/bridge.cpp` rolls a wheel over the real boxes, on slopes and at angles.
+- The slab behind an abutment is there because ground next to a wall is never quite level and may slump. It lies on the abutment and on the ground 3 m behind, and takes away the ground that is in its way.
+- No asphalt on the deck: hot mix and asphalt are ground here. The paver stops when its screed is over a bridge.
 
 ## Asphalt
 - Our own paver (`conc_paver`, the old id), our own grinder (`conc_grinder`), our own look. Nothing of any other paving mod is in here.
@@ -44,8 +49,20 @@ Boards, tools, rebar and bags are never vehicles. No menus of "press here, then 
 - Grindings: 1.2 m3 from 1 m3 of road, loose gravel in the bed. At the plant up to 30 % of new mix is made of them, and mix with that much in it costs a quarter less (`asphalt::Charged`).
 - Roads count by what lies on the ground, so it does not matter who laid it.
 
+## Lines
+- Paint is no ground and no body. A line is one way over the map (`mix::paint::Stroke`), however long it is: one row in the save with only its corners. What is drawn is worked out from that and from the road's height, in pieces of 48 m, and only within 220 m of the player.
+- Each line remembers how high the road was every half meter when it was painted (not in the save: taken anew after loading). Where the top of the asphalt or concrete is another by more than 15 mm, or gone, the line is cut. Dirt on the road is not the road, so it only covers paint. A few hundred places are looked at in each tick, all of them right before the game's own save.
+- Nothing knows what a lane is. The striper follows a way at a distance (`paint::Find`): of the plan, of a road of the plan, or a line that is there.
+- It is drawn 14 mm over the ground, and a little more far off: new asphalt is drawn 8 mm over it.
+- The mod writes rows it does not know in a save file back as they are, from this version on.
+
+## Jersey barriers
+- One that stands is a loose piece (`game::AddBar`, a trapezoid), because a row has hundreds and the game saves and sleeps them by itself, and machines are few and dear. A chain of the game goes only to a machine's eye. So on a hook it is the item `conc_jersey`: `jersey.cpp` changes one into the other in the same place, and back once it has lain free for a second.
+- The clamp holds with two of the game's own chains, 0.5 m long, from its beam to two eyes inside the concrete. They are saved by the game. The pads are only drawn.
+- Near a row it is pushed gently while it hangs (`game::Push`), never moved. Exactly into line it goes when it becomes a loose piece again.
+
 ## Several people, one site
 All state belongs to a place, a board, a truck: never "the" truck. Any truck with concrete can fill any form.
 
 ## For other mods: `sdk/concrete.h`
-`Wet(site, x, z)`: is it wet here, how deep, how old. `Stand(site, x, z, radius)`: a pole stands here; the concrete closes round it, and `Holds(...)` says when it holds. `Slabs(...)`: what has been built (cells, m2, thickness, finish, reinforced). `Pour(...)`: concrete from another mod's machine. Poles themselves are the Power mod's.
+`Wet(site, x, z)`: is it wet here, how deep, how old. `Stand(site, x, z, radius)`: a pole stands here; the concrete closes round it, and `Holds(...)` says when it holds. `Slabs(...)`: what has been built (cells, m2, thickness, finish, reinforced). `Pour(...)`: concrete from another mod's machine. Poles themselves are the Power mod's. `Painted(strip)` and `Barriers(strip)`: how much of a road has its lines and its barriers. Scenarios gets the same two numbers as `concrete.paint` and `concrete.barriers`.

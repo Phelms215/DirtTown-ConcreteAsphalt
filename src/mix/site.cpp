@@ -149,15 +149,15 @@ void Site::Slice() {
         }
         for (Shape& s : shapes) {
             const Dot mid = Mid(s);
-            At owner = a;
+            At whose = a;
             double least = 1e18;
             for (int dx = -1; dx < 2; dx++) for (int dz = -1; dz < 2; dz++) {
                 const At o{ a.x + dx, a.z + dz };
                 const double ox = land.X(o), oz = land.Z(o), d = std::hypot(ox - mid.x, oz - mid.z) - (dx || dz ? 0 : land.cell);      // its own cell first
-                if (d < least && std::none_of(near_by.begin(), near_by.end(), [&](const Line* l) { return Between(*l, mid.x, mid.z, ox, oz); })) { least = d; owner = o; }
+                if (d < least && std::none_of(near_by.begin(), near_by.end(), [&](const Line* l) { return Between(*l, mid.x, mid.z, ox, oz); })) { least = d; whose = o; }
             }
-            bits_in[k].push_back(bits.size()); bits_of[KeyOf(owner)].push_back(bits.size());
-            bits.push_back({ a, owner, Size(s) / Area(), std::move(s) });
+            bits_in[k].push_back(bits.size()); bits_of[KeyOf(whose)].push_back(bits.size());
+            bits.push_back({ a, whose, Size(s) / Area(), std::move(s) });
         }
     }
     // a cell next to a cut one that got some of it has all of its own too

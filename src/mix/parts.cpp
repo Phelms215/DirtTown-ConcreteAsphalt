@@ -2,6 +2,8 @@
 #include "ground.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <utility>
 
 namespace mix {
 bool Kind::On(const char* type) const { return std::find(onto.begin(), onto.end(), type) != onto.end(); }
@@ -24,6 +26,11 @@ bool Read(const Data& d, std::vector<Kind>* out, std::string* why) {
             return false;
         }
         k.half[0] = half[0]; k.half[1] = half[1];
+        for (const auto& [key, to] : { std::pair{ "road", k.road }, { "top", k.top } }) if (t->Find(key)) {
+            const std::vector<double> v = t->Numbers(key);
+            if (v.size() != 4) { *why = "the part \"" + k.item + "\" has a " + key + " that is not four numbers"; return false; }
+            std::copy(v.begin(), v.end(), to);
+        }
         all.push_back(k);
     }
     for (const Table* t : d.All("part_seat")) {
@@ -31,16 +38,36 @@ bool Read(const Data& d, std::vector<Kind>* out, std::string* why) {
         s.type = t->Text("type");
         const auto k = std::find_if(all.begin(), all.end(), [&](const Kind& o) { return o.item == t->Text("part"); });
         if (k == all.end() || s.type.empty() || !Three(*t, "at", s.at)) { *why = "a seat belongs to no part"; return false; }
+        s.ahead = t->Flag("ahead");
         k->seats.push_back(s);
     }
+    for (const char* what : { "part_foot", "part_eye" }) for (const Table* t : d.All(what)) {
+        Seat s;
+        s.type = t->Text("onto");
+        const bool foot = !strcmp(what, "part_foot");
+        const auto k = std::find_if(all.begin(), all.end(), [&](const Kind& o) { return o.item == t->Text("part"); });
+        if (k == all.end() || (foot && s.type.empty()) || !Three(*t, "at", s.at)) { *why = std::string("a ") + what + " belongs to no part"; return false; }
+        if (foot) k->feet.push_back(s); else k->eyes.push_back({ { s.at[0], s.at[1], s.at[2] } });
+    }
+    for (const Kind& k : all) if (!k.feet.empty() && !k.Lies()) { *why = "the part \"" + k.item + "\" has to lie on two feet"; return false; }
     *out = std::move(all);
     return true;
 }
-SeatSpot SeatAt(const Kind& k, const Part& p, size_t seat) {
-    const double c = std::cos(p.yaw), s = std::sin(p.yaw), x = k.seats[seat].at[0] - k.foot[0], z = k.seats[seat].at[2] - k.foot[2];
-    return { { p.foot[0] + x * c + z * s, p.foot[1] + k.seats[seat].at[1] - k.foot[1], p.foot[2] - x * s + z * c }, p.yaw };
+void Axes(double yaw, double pitch, double a[3][3]) {
+    const double c = std::cos(yaw), s = std::sin(yaw), u = std::cos(pitch), v = std::sin(pitch);
+    const double is[3][3] = { { c, 0, -s }, { -s * v, u, -c * v }, { s * u, v, c * u } };
+    for (int i = 0; i < 3; i++) std::copy(is[i], is[i] + 3, a[i]);
 }
+Pos Placed(const Kind& k, const Part& p, const double in[3]) {
+    double a[3][3];
+    Pos w;
+    Axes(p.yaw, p.pitch, a);
+    for (int i = 0; i < 3; i++) w.at[i] = p.foot[i] + a[0][i] * (in[0] - k.foot[0]) + a[1][i] * (in[1] - k.foot[1]) + a[2][i] * (in[2] - k.foot[2]);
+    return w;
+}
+SeatSpot SeatAt(const Kind& k, const Part& p, size_t seat) { const Pos w = Placed(k, p, k.seats[seat].at); return { { w.at[0], w.at[1], w.at[2] }, p.yaw }; }
 bool SitsOn(const Kind& k, const Part& p, const double foot[3]) {
+    if (std::fabs(p.foot[0] - foot[0]) > 20 || std::fabs(p.foot[2] - foot[2]) > 20) return false;
     for (size_t i = 0; i < k.seats.size(); i++) { const SeatSpot s = SeatAt(k, p, i); if (std::hypot(s.at[0] - foot[0], s.at[1] - foot[1], s.at[2] - foot[2]) < .1) return true; }
     return false;
 }

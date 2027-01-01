@@ -6,6 +6,7 @@
 | Hand Tools SDK: `hand_tools.h` | Phelms215 | MIT, `third_party/hand_tools/LICENSE` | built into `concrete.dll` |
 | Planner SDK: `planner.h` | Phelms215 | MIT, `third_party/planner/LICENSE` | built into `concrete.dll`, for the roads of a plan |
 | Economy SDK: `economy.h` | Phelms215 | MIT, `third_party/economy/LICENSE` | built into `concrete.dll`, for what a load costs |
+| Scenarios SDK: `scenarios.h` | Phelms215 | MIT, `third_party/scenarios/LICENSE` | built into `concrete.dll`, for the lines and barriers a contract asks for |
 
 The models and the sounds are made by `tools/models.py`. No model, picture or sound of the game, or of another mod, is in here.
 

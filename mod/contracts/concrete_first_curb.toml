@@ -1,10 +1,10 @@
 # One file is one contract. Dollars, and hours of work. docs/sdk.md explains every line
 [contract]
 id = "concrete_first_curb"
-name = "Nine metres of curb"
+name = "Nine meters of curb"
 client = "Flower Hill Allotments"
 map = "flower_hill"
-text = "Pour nine metres of curb, no wider than three quarters of a metre. Where is up to you, but boards want level ground under them: dig a strip level, or take the 30 cm boards for a slope. You need form boards from Plank & Post, and a towed mixer or a mixer truck."
+text = "Pour nine meters of curb, no wider than three quarters of a meter. Where is up to you, but boards want level ground under them: dig a strip level, or take the 30 cm boards for a slope. You need form boards from Plank & Post, and a towed mixer or a mixer truck."
 mods = ["Concrete & Asphalt"]
 advance = 500
 pays = 3500

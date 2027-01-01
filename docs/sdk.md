@@ -1,7 +1,7 @@
 # Concrete & Asphalt SDK
 
 One C header, [`sdk/concrete.h`](../sdk/concrete.h). With it your mod can ask where concrete is wet, set a pole in it, see the slabs that were
-built, pour concrete out of a machine of its own, and add parts for bridges. [`sdk/example`](../sdk/example/example.cpp) does all of it in a hundred lines.
+built, pour concrete out of a machine of its own, add parts for bridges, ask for the road on one, and ask how much of a road has its lines and its barriers. [`sdk/example`](../sdk/example/example.cpp) does all of it in a hundred lines.
 
 ## Start
 Copy `concrete.h` into your mod. Call `ConcreteBind()` from your first tick, not from `DllMain`. It gives null when Concrete & Asphalt is not
@@ -38,6 +38,10 @@ A form is any place that boards, or ground as high as they are, close all round.
 | `AddPart(kind)` | version 2: one more kind of bridge part |
 | `Parts(site, out, most)` | version 2: the bridge parts that stand |
 | `PartChanges()` | version 2: goes up whenever one more stands, one comes off, or a form fills |
+| `Road(site, x, z, below, out)` | version 3: how high the road of a bridge is here, and which way it faces |
+| `Bridges(site, out, most)` | version 3: each bridge: where it begins and ends, what stands of it, and whether one can cross it |
+| `Painted(site, strip)` | version 4: how much of the lines that belong there is painted, in percent |
+| `Barriers(site, strip)` | version 4: meters of it with a barrier |
 
 `Slabs` and `Cells` give how many there are. Ask with null and 0 first, then with room for that many.
 
@@ -60,7 +64,34 @@ the next part goes onto yours. A crane brings one within reach of a free seat, a
 crane pulls harder than its weight and nothing stands on it. What stands is saved by Concrete & Asphalt: say `AddPart` in your first tick, also after a map
 was opened. Call it only when `version` is 2 or more.
 
-Our footing and our columns have a seat `column`. Our cap has three seats `beam` on its top, 1.35 m apart. Nothing of ours goes on those yet.
+Our footing and our columns have a seat `column`. Our cap has three seats `beam` on its top, 1.35 m apart, and our abutment three of the same height over
+its footing; our beams lie on those, from one to another. A seat `beam` takes the ends of two beams, one from each side. An abutment has a seat `approach` on its
+back, and a deck panel a seat `barrier` at each edge.
+
+## The road on a bridge
+Since version 3; look at `version` first. The deck is no ground: the game's height there is that of the river. `Road` gives the height of what one drives on:
+deck, abutment, or the slab behind it. Ask it first, and the ground when it says 0. `below` is the highest that counts, about the height of your car's roof:
+then a car on the road under a bridge gets 0. `surface` is 0 while the deck is bare or its concrete is wet. It bears a truck all the same.
+
+`Bridges` gives one for each row of spans that hang together, as soon as there is a beam. `from` and `to` are the middle of the road at its ends. `open` is 1 when one can
+drive from road to road: all panels lie, their concrete is hard, and both ends have their two abutments and two slabs. Barriers have a number of their own.
+`PartChanges` tells when to ask again. Ask once more when concrete may have got hard.
+
+## Lines and barriers along a road
+Since version 4; look at `version` first. A `ConcreteStrip` is a line, a stretch of it, how far to its right the strip lies, and how wide it is:
+```cpp
+const double line[] = { x0, 0, z0,  x1, 0, z1 };          // x, height, z of each point
+const ConcreteStrip right_side{ line, 2, 0, 0, 3.6, 7.2 };     // all of it, 7.2 m wide, its middle 3.6 m to the right
+if (concrete->version >= 4) { const double percent = concrete->Painted(site, &right_side), meters = concrete->Barriers(site, &right_side); }
+```
+`Painted` counts the lines that were planned in the strip with Planner. A planned line is painted where there is paint of its own kind within 30 cm. When none is planned in the strip it counts
+a line along each side of it: 50 is one side, 100 both. Any long line will do there, in the outer three quarters of that side. Arrows and stop bars do not count then.
+
+`Barriers` counts meters along the line, so two rows side by side are no more than one. Jersey barriers count when they stand, and ours on the edge of a bridge too. One that hangs on a hook does not.
+
+Both answer -1 when they cannot say: right after a map was opened, for another site, or for a strip without a line. `Painted` may be up to two seconds old.
+
+With [Scenarios](https://github.com/Phelms215/DirtTown-Scenarios) a contract can ask for both, as `concrete.paint` and `concrete.barriers`.
 
 ## The version
 `ConcreteBind` asks for the version of the header you built with. A newer mod keeps answering older headers.

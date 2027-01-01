@@ -33,6 +33,7 @@ extern bool timed;                                                 // the settin
 
 bool Join();                                                       // finds the other mods. false: Hand Tools is not there
 mix::State Open(uintptr_t site, const std::string& map, const std::string& save);
+bool Waiting();                                                    // some of this save is not on the map, as its item pack is missing today
 void Look();                                                       // the player, each tick
 void Settings();
 int Model(const char* file);

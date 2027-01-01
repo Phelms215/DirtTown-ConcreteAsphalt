@@ -1,14 +1,12 @@
 #include "host.h"
+#include "game/known.h"
+#include "mix/writer.h"
 #include "company.h"
 #include <algorithm>
 #include <cmath>
-#include <condition_variable>
 #include <cstdarg>
 #include <cstdlib>
-#include <deque>
 #include <filesystem>
-#include <mutex>
-#include <thread>
 #include <windows.h>
 
 namespace fs = std::filesystem;
@@ -45,36 +43,7 @@ mix::Land& land = game_land;
 mix::Site ground(game_land);
 
 // ---- files are written on a thread of their own: a big site must not hold up the game
-static struct Writer {
-    std::mutex lock;
-    std::condition_variable news;
-    std::deque<mix::Store::Job> jobs;
-    bool started = false, busy = false;
-    void Run() {
-        std::unique_lock<std::mutex> l(lock);
-        for (;;) {
-            news.wait(l, [&] { return !jobs.empty(); });
-            const mix::Store::Job job = std::move(jobs.front());
-            jobs.pop_front();
-            busy = true;
-            l.unlock();
-            job();
-            l.lock();
-            busy = false;
-            news.notify_all();
-        }
-    }
-    void Add(mix::Store::Job job) {
-        const std::lock_guard<std::mutex> l(lock);
-        if (!started) { started = true; std::thread([this] { Run(); }).detach(); }
-        jobs.push_back(std::move(job));
-        news.notify_all();
-    }
-    void Wait() {
-        std::unique_lock<std::mutex> l(lock);
-        news.wait(l, [&] { return jobs.empty() && !busy; });
-    }
-}& writer = *new Writer;                                           // never taken down: the thread may outlive everything else
+static mix::Writer& writer = *new mix::Writer;
 
 // ---- where our files are: <the player's folder>/concrete
 static fs::path P(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
@@ -101,6 +70,7 @@ bool Join() {
     company::Join();
     store.later = [](mix::Store::Job job) { writer.Add(std::move(job)); };
     store.wait = [] { writer.Wait(); };
+    store.gone = [](const std::string& item) { return !game::Known(ml, item.c_str()) && !machine::Find(site, item.c_str(), 0); };      // a map may have machines of its own
     return hands != nullptr;
 }
 static double Number(const char* setting, double least, double most, double otherwise) {
@@ -118,6 +88,8 @@ void Settings() {
     char s[16];
     timed = ml->Setting(MOD, "write how long it takes into the log", s, sizeof s) && s[0] == 'y';
 }
+static bool waiting = false;
+bool Waiting() { return waiting; }
 mix::State Open(uintptr_t s, const std::string& map, const std::string& save) {
     site = s; ticks = 0;
     const float cell = game::CellSize(site);
@@ -128,7 +100,13 @@ mix::State Open(uintptr_t s, const std::string& map, const std::string& save) {
     ground.Boards({}); ground.Take({}); ground.now = 0;
     const std::string home = save.empty() ? Profile() : S(P(save).parent_path().parent_path() / MOD);
     if (home.empty()) ml->Log(MOD, "the player's folder was not found: wet concrete and loads are not saved");
-    return store.Open(home, map, save);
+    mix::State was = store.Open(home, map, save);
+    waiting = !was.rest.Waits().empty();
+    if (const std::vector<std::string>& w = was.rest.Waits(); !w.empty()) {      // said at each opening: as long as it is so, the site stands there without them
+        ml->Log(MOD, "%d trucks, loads and parts of this save wait: the game does not have them today (%s), as their item pack is missing. They are kept until it is back", (int)w.size(), w[0].c_str());
+        ml->Toast("Some of your trucks and parts are not there: an item pack is missing. Their loads are kept for you");
+    }
+    return was;
 }
 
 // ---- the player
